@@ -65,6 +65,7 @@ private fun Modifier.safe(tv: Boolean) = if (tv) this else this.statusBarsPaddin
 private fun Page(model: AppModel) = when {
     model.config.sources.isEmpty() -> Welcome(model)
     model.screen == Screen.SERVERS -> ServersScreen(model)
+    model.screen == Screen.GROUPS -> GroupsScreen(model)
     LocalIsTv.current -> TvLive(model)
     else -> PhoneLive(model)
 }
@@ -87,7 +88,7 @@ private fun Welcome(model: AppModel) {
 
 @Composable
 private fun Rail(model: AppModel) {
-    val live = model.screen == Screen.LIVE
+    val live = model.screen == Screen.LIVE || model.screen == Screen.GROUPS
     Column(
         Modifier.width(96.dp).fillMaxHeight().background(Ink.Bar).padding(vertical = 36.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -96,7 +97,7 @@ private fun Rail(model: AppModel) {
         RailItem(R.drawable.ic_tv, "Live TV", live && !model.favoritesOnly) { model.favoritesOnly = false; model.screen = Screen.LIVE }
         RailItem(R.drawable.ic_star, "Favorites", live && model.favoritesOnly) { model.favoritesOnly = true; model.screen = Screen.LIVE }
         Spacer(Modifier.weight(1f))
-        RailItem(R.drawable.ic_servers, "Servers", !live) { model.screen = Screen.SERVERS }
+        RailItem(R.drawable.ic_servers, "Servers", model.screen == Screen.SERVERS) { model.screen = Screen.SERVERS }
     }
 }
 
@@ -106,11 +107,11 @@ private fun RailItem(icon: Int, name: String, on: Boolean, click: () -> Unit) =
 
 @Composable
 private fun Tabs(model: AppModel) {
-    val live = model.screen == Screen.LIVE
+    val live = model.screen == Screen.LIVE || model.screen == Screen.GROUPS
     Row(Modifier.fillMaxWidth().background(Ink.Bar).navigationBarsPadding().height(72.dp)) {
         Tab(R.drawable.ic_tv, "Live", live && !model.favoritesOnly, Modifier.weight(1f)) { model.favoritesOnly = false; model.screen = Screen.LIVE }
         Tab(R.drawable.ic_star, "Favorites", live && model.favoritesOnly, Modifier.weight(1f)) { model.favoritesOnly = true; model.screen = Screen.LIVE }
-        Tab(R.drawable.ic_servers, "Servers", !live, Modifier.weight(1f)) { model.screen = Screen.SERVERS }
+        Tab(R.drawable.ic_servers, "Servers", model.screen == Screen.SERVERS, Modifier.weight(1f)) { model.screen = Screen.SERVERS }
     }
 }
 

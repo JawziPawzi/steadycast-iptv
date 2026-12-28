@@ -21,6 +21,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,11 +55,19 @@ import com.iveyc905.understudy.Screen
 import com.iveyc905.understudy.core.GuideLayout
 import kotlinx.coroutines.delay
 
-/** Puts the remote's focus here when the screen opens. Does nothing on phones. */
-fun Modifier.autoFocus(): Modifier = composed {
+/**
+ * Puts the remote's focus here when the screen opens. Does nothing on phones. In a scrolling list,
+ * pass a flag kept outside it in [done], or focus jumps back each time the row is created again.
+ */
+fun Modifier.autoFocus(done: MutableState<Boolean>? = null): Modifier = composed {
     val requester = remember { FocusRequester() }
     val tv = LocalIsTv.current
-    LaunchedEffect(Unit) { if (tv) runCatching { requester.requestFocus() } }
+    LaunchedEffect(Unit) {
+        if (tv && done?.value != true) {
+            runCatching { requester.requestFocus() }
+            done?.value = true
+        }
+    }
     focusRequester(requester)
 }
 

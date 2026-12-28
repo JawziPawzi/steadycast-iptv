@@ -1,6 +1,7 @@
 package com.iveyc905.understudy
 
 import android.graphics.Bitmap
+import android.view.KeyEvent
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -44,6 +45,30 @@ class FailoverTest {
             waitFor("guide") { model.epg.isNotEmpty() }
             Thread.sleep(3_000)
             shot("1-live")
+
+            // Hide the first group. On TV, do it the way a person would: with the remote.
+            val keys = InstrumentationRegistry.getInstrumentation()
+            val tv = app.packageManager.hasSystemFeature("android.software.leanback")
+            if (tv) keys.setInTouchMode(false)
+            scenario.onActivity { model.screen = Screen.GROUPS }
+            Thread.sleep(3_000)
+            if (tv) keys.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            else scenario.onActivity { model.setHidden(listOf("s|News"), true) }
+            waitFor("group to hide") { model.shown.size == 7 && model.visibleChannels().none { it.category == "News" } }
+            Thread.sleep(1_000)
+            shot("1b-groups")
+            if (tv) {
+                keys.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+                keys.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+                waitFor("second group to hide") { model.shown.isEmpty() }
+                keys.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+                waitFor("second group to show") { model.shown.size == 7 }
+                keys.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                waitFor("back to the guide") { model.screen == Screen.LIVE }
+            } else scenario.onActivity { model.screen = Screen.LIVE }
+            Thread.sleep(2_000)
+            shot("1c-guide-without-news")
+            waitFor("choice to be saved") { Store(app).load()!!.hiddenGroups == setOf("s|News") }
 
             scenario.onActivity { model.play(model.channels[1]) }
             waitFor("playback") { model.player.playing }

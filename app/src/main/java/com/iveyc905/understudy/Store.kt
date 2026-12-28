@@ -17,6 +17,7 @@ data class AppConfig(
     val sources: List<Source> = emptyList(),
     val favorites: Set<String> = emptySet(),
     val lastChannel: String = "",
+    val hiddenGroups: Set<String> = emptySet(),
 )
 
 /** Settings on this device only, encrypted with a key held by the Android Keystore. */

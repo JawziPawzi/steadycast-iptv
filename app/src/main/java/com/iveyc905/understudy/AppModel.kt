@@ -14,6 +14,7 @@ import com.iveyc905.understudy.core.Channel
 import com.iveyc905.understudy.core.Endpoint
 import com.iveyc905.understudy.core.EndpointStatus
 import com.iveyc905.understudy.core.Fetcher
+import com.iveyc905.understudy.core.Groups
 import com.iveyc905.understudy.core.GuideLayout
 import com.iveyc905.understudy.core.Health
 import com.iveyc905.understudy.core.HttpFetcher
@@ -34,7 +35,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
-enum class Screen { LIVE, SERVERS, EDIT, PLAYER }
+enum class Screen { LIVE, GROUPS, SERVERS, EDIT, PLAYER }
 
 /** What the add/edit form is working on. Both null means a new source. */
 data class EditTarget(val sourceId: String? = null, val endpointId: String? = null)
@@ -58,6 +59,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var screen by mutableStateOf(Screen.LIVE)
     var editTarget by mutableStateOf(EditTarget())
     var channels by mutableStateOf<List<Channel>>(emptyList()); private set
+    /** [channels] without the hidden groups. */
+    var shown by mutableStateOf<List<Channel>>(emptyList()); private set
     var loading by mutableIntStateOf(0); private set
     var problem by mutableStateOf<String?>(null)
     var statuses by mutableStateOf<Map<String, EndpointStatus>>(emptyMap()); private set
@@ -102,7 +105,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun visibleChannels(): List<Channel> {
         val q = query.trim()
-        return channels.filter { c ->
+        // A favorite was picked by hand, so it stays in Favorites even if its group is hidden.
+        return (if (favoritesOnly) channels else shown).filter { c ->
             (!favoritesOnly || c.key in config.favorites) &&
                 (category == null || c.category == category) &&
                 (q.isEmpty() || c.name.contains(q, true) ||
@@ -126,6 +130,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleFavorite(c: Channel) =
         update(config.copy(favorites = if (c.key in config.favorites) config.favorites - c.key else config.favorites + c.key))
+
+    fun setHidden(groups: Collection<String>, hide: Boolean) {
+        update(config.copy(hiddenGroups = if (hide) config.hiddenGroups + groups else config.hiddenGroups - groups.toSet()))
+        publishChannels()
+    }
 
     fun ensureEpg(c: Channel) {
         val t = System.currentTimeMillis()
@@ -164,7 +173,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         sessions.remove(source.id)
         bySource.remove(source.id)
         if (player.channel?.sourceId == source.id) player.clear()
-        update(config.copy(sources = config.sources.filter { it.id != source.id }))
+        update(
+            config.copy(
+                sources = config.sources.filter { it.id != source.id },
+                hiddenGroups = config.hiddenGroups.filterNot { it.startsWith(source.id + "|") }.toSet(),
+            ),
+        )
         publishChannels()
         refreshStatuses()
     }
@@ -225,7 +239,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     private fun publishChannels() {
         channels = config.sources.flatMap { bySource[it.id].orEmpty() }
-        if (category != null && channels.none { it.category == category }) category = null
+        shown = Groups.visible(channels, config.hiddenGroups)
+        if (category != null && shown.none { it.category == category }) category = null
     }
 
     private suspend fun recheckFailed() {

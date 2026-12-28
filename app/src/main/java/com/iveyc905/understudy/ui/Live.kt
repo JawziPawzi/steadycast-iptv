@@ -58,13 +58,15 @@ private fun LoadEpg(model: AppModel, c: Channel) = LaunchedEffect(c.key, model.g
 private fun emptyMessage(model: AppModel) = when {
     model.loading > 0 -> "Loading channels"
     model.query.isNotBlank() -> "No channels match that search."
+    model.shown.isEmpty() && model.channels.isNotEmpty() && !model.favoritesOnly -> "All groups are hidden. Choose Groups to show some."
     model.favoritesOnly -> "No favorites yet. Play a channel, then choose Add favorite."
     else -> model.problem ?: "This server has no live channels."
 }
 
 @Composable
 private fun Filters(model: AppModel) {
-    val categories = remember(model.channels) { model.channels.map { it.category }.filter { it.isNotBlank() }.distinct() }
+    val from = if (model.favoritesOnly) model.channels else model.shown
+    val categories = remember(from) { from.map { it.category }.filter { it.isNotBlank() }.distinct() }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Chip("All", model.category == null) { model.category = null } }
         items(categories) { c -> Chip(c, model.category == c) { model.category = c } }
@@ -80,6 +82,12 @@ private fun Chip(text: String, on: Boolean, click: () -> Unit) =
 @Composable
 private fun Search(model: AppModel, modifier: Modifier = Modifier) =
     Field(model.query, { model.query = it }, "Search channels", modifier)
+
+@Composable
+private fun GroupsButton(model: AppModel) =
+    Tap({ model.screen = Screen.GROUPS }, Modifier.height(48.dp), Ink.Raised) {
+        Label("Groups", 15 to 17, Modifier.padding(horizontal = 16.dp), FontWeight.SemiBold, lines = 1)
+    }
 
 @Composable
 private fun FavoriteButton(model: AppModel, c: Channel) {
@@ -98,6 +106,7 @@ private fun FavoriteButton(model: AppModel, c: Channel) {
 fun TvLive(model: AppModel) {
     val list = model.visibleChannels()
     var offset by remember { mutableIntStateOf(0) }
+    val placed = remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf<Pair<Channel, Programme?>?>(null) }
     val start = GuideLayout.windowStart(model.now, offset)
     val playing = model.player.channel
@@ -119,6 +128,7 @@ fun TvLive(model: AppModel) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Search(model, Modifier.width(260.dp))
+            GroupsButton(model)
             Box(Modifier.weight(1f)) { Filters(model) }
         }
         Row(Modifier.height(40.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -142,7 +152,7 @@ fun TvLive(model: AppModel) {
                         GuideBlock(
                             cell, c, model,
                             Modifier.weight((cell.stop - cell.start).toFloat()).fillMaxHeight().padding(end = 6.dp)
-                                .then(if (index == 0 && i == 0) Modifier.autoFocus() else Modifier),
+                                .then(if (index == 0 && i == 0) Modifier.autoFocus(placed) else Modifier),
                         ) { focused = c to cell.programme }
                     }
                 }
@@ -187,7 +197,10 @@ fun PhoneLive(model: AppModel) {
         }
         (model.player.notice ?: model.problem)?.let { NoticeBar(it, Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp).fillMaxWidth()) }
         Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), Arrangement.spacedBy(10.dp)) {
-            Search(model, Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Search(model, Modifier.weight(1f))
+                GroupsButton(model)
+            }
             Filters(model)
         }
         if (list.isEmpty()) Label(emptyMessage(model), modifier = Modifier.padding(20.dp), color = Ink.Muted)

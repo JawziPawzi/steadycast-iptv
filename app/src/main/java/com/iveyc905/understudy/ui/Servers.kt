@@ -61,7 +61,7 @@ fun Field(
 )
 
 @Composable
-private fun Action(text: String, modifier: Modifier = Modifier, main: Boolean = false, click: () -> Unit) =
+fun Action(text: String, modifier: Modifier = Modifier, main: Boolean = false, click: () -> Unit) =
     Tap(click, modifier.heightIn(min = 52.dp), if (main) Ink.Focus else Ink.Raised, if (main) Ink.OnFocus else Ink.Text) {
         Label(text, 16 to 19, Modifier.padding(horizontal = 18.dp), FontWeight.SemiBold, lines = 1)
     }

@@ -129,6 +129,14 @@ class CoreTest {
         r.zipWithNext { x, y -> assertEquals(x.stop, y.start) }
     }
 
+    @Test fun hidingAGroupLeavesOtherSourcesAlone() {
+        fun c(s: String, g: String, n: String) = Channel(sourceId = s, category = g, name = n)
+        val all = listOf(c("a", "News", "1"), c("a", "Kids", "2"), c("b", "News", "3"), c("a", "News", "4"), c("a", "", "5"))
+        assertEquals(listOf("News" to 2, "Kids" to 1, "News" to 1, "" to 1), Groups.of(all).map { it.name to it.count })
+        assertEquals(listOf("2", "3", "5"), Groups.visible(all, setOf("a|News")).map { it.name })
+        assertEquals(all, Groups.visible(all, emptySet()))
+    }
+
     @Test fun urls() {
         assertEquals(UrlCheck.Ok("http://h.example:8080"), checkServerUrl(" http://h.example:8080/player_api.php?username=x ", SourceKind.XTREAM))
         assertTrue(checkServerUrl("h.example", SourceKind.XTREAM) is UrlCheck.Bad)

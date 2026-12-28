@@ -69,6 +69,20 @@ data class EndpointStatus(
 /** Thrown when the server answered but refused the login. */
 class LoginRejectedException(message: String) : Exception(message)
 
+/** A provider's channel group. Keys include the source, so hiding "News" in one leaves the other alone. */
+data class Group(val key: String, val sourceId: String, val name: String, val count: Int)
+
+object Groups {
+    fun key(c: Channel) = c.sourceId + "|" + c.category
+
+    /** Every group in the order the provider lists them. */
+    fun of(channels: List<Channel>): List<Group> =
+        channels.groupBy { key(it) }.map { (k, list) -> Group(k, list[0].sourceId, list[0].category, list.size) }
+
+    fun visible(channels: List<Channel>, hidden: Set<String>) =
+        if (hidden.isEmpty()) channels else channels.filter { key(it) !in hidden }
+}
+
 /** Assigns stable, unique keys. Repeated names get #2, #3 and so on, in list order. */
 fun assignKeys(channels: List<Channel>): List<Channel> {
     val seen = HashMap<String, Int>()

@@ -32,6 +32,10 @@ base64 < release.keystore
 
 Under **Settings > Secrets and variables > Actions**, add `KEYSTORE_BASE64` (the output above), `KEYSTORE_PASSWORD` and `KEY_ALIAS` (`tv`). Use the same password for the keystore and key. Back the keystore up outside this repo.
 
+## Hiding groups
+
+Choose **Groups** in the guide to show or hide a provider's channel groups. Hidden groups disappear from the guide, search and channel up/down. Channels you've marked as favorites stay in Favorites. To keep just a few groups, choose **Hide all**, then turn on the ones you want.
+
 ## Remote
 
 | Where | Button | Does |
