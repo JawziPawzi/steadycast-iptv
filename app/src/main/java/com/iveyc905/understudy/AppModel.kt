@@ -1,4 +1,4 @@
-package com.iveyc905.multiservertv
+package com.iveyc905.understudy
 
 import android.app.Application
 import android.net.Uri
@@ -10,17 +10,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.iveyc905.multiservertv.core.Channel
-import com.iveyc905.multiservertv.core.Endpoint
-import com.iveyc905.multiservertv.core.EndpointStatus
-import com.iveyc905.multiservertv.core.Fetcher
-import com.iveyc905.multiservertv.core.GuideLayout
-import com.iveyc905.multiservertv.core.Health
-import com.iveyc905.multiservertv.core.HttpFetcher
-import com.iveyc905.multiservertv.core.LoginRejectedException
-import com.iveyc905.multiservertv.core.Programme
-import com.iveyc905.multiservertv.core.Source
-import com.iveyc905.multiservertv.core.SourceSession
+import com.iveyc905.understudy.core.Channel
+import com.iveyc905.understudy.core.Endpoint
+import com.iveyc905.understudy.core.EndpointStatus
+import com.iveyc905.understudy.core.Fetcher
+import com.iveyc905.understudy.core.GuideLayout
+import com.iveyc905.understudy.core.Health
+import com.iveyc905.understudy.core.HttpFetcher
+import com.iveyc905.understudy.core.LoginRejectedException
+import com.iveyc905.understudy.core.Programme
+import com.iveyc905.understudy.core.Source
+import com.iveyc905.understudy.core.SourceSession
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers

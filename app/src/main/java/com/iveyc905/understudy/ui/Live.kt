@@ -1,4 +1,4 @@
-package com.iveyc905.multiservertv.ui
+package com.iveyc905.understudy.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -32,13 +32,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.iveyc905.multiservertv.AppModel
-import com.iveyc905.multiservertv.R
-import com.iveyc905.multiservertv.Screen
-import com.iveyc905.multiservertv.core.Channel
-import com.iveyc905.multiservertv.core.GuideCell
-import com.iveyc905.multiservertv.core.GuideLayout
-import com.iveyc905.multiservertv.core.Programme
+import com.iveyc905.understudy.AppModel
+import com.iveyc905.understudy.R
+import com.iveyc905.understudy.Screen
+import com.iveyc905.understudy.core.Channel
+import com.iveyc905.understudy.core.GuideCell
+import com.iveyc905.understudy.core.GuideLayout
+import com.iveyc905.understudy.core.Programme
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.delay

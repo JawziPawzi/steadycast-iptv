@@ -1,4 +1,4 @@
-package com.iveyc905.multiservertv.ui
+package com.iveyc905.understudy.ui
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
@@ -35,7 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.iveyc905.multiservertv.R
+import com.iveyc905.understudy.R
 
 object Ink {
     val Ground = Color(0xFF0E1416)

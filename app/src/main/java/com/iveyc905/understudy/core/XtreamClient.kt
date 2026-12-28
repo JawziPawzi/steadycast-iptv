@@ -1,4 +1,4 @@
-package com.iveyc905.multiservertv.core
+package com.iveyc905.understudy.core
 
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken

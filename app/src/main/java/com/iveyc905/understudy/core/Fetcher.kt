@@ -1,4 +1,4 @@
-package com.iveyc905.multiservertv.core
+package com.iveyc905.understudy.core
 
 import java.io.IOException
 import java.io.InputStream
@@ -52,7 +52,7 @@ class HttpFetcher(
     }
 
     companion object {
-        const val USER_AGENT = "MultiServerTV/1.0"
+        const val USER_AGENT = "Understudy/1.0"
     }
 }
 

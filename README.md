@@ -1,4 +1,6 @@
-# Multi-Server TV
+# Understudy
+
+Named for the stand-in who goes on when the lead can't.
 
 A live TV player for Android phones, Android TV and Fire TV. You add your own Xtream login or M3U playlist, plus as many backup servers as you like. If one stops responding, the app moves to the next.
 
@@ -15,7 +17,7 @@ No servers, channels or playlists are included. Use it with sources you have the
 
 ## Get the APK
 
-Every push to `main` builds one. Open **Actions**, pick the latest **Build APK** run, and download `multi-server-tv` under Artifacts.
+Every push to `main` builds one. Open **Actions**, pick the latest **Build APK** run, and download `understudy` under Artifacts.
 
 To install: unzip it, then open the APK on a phone, or run `adb install app-release.apk` for a TV.
 
@@ -52,7 +54,7 @@ Logins are encrypted on the device with an Android Keystore key and left out of 
 | `AppModel.kt`, `Store.kt` | App state and encrypted settings |
 | `ui/` | Compose screens for TV and phone |
 
-Run the tests with `./gradlew testReleaseUnitTest`.
+Run the unit tests with `./gradlew testReleaseUnitTest`. The workflow also runs the app on an emulated phone and TV against `ci/fake_server.py`, with one dead server, one that has broken streams and one that works, and saves screenshots.
 
 ## Not built yet
 

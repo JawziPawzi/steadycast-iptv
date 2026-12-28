@@ -1,4 +1,4 @@
-package com.iveyc905.multiservertv.core
+package com.iveyc905.understudy.core
 
 /** A block in a guide row. [programme] is null for a stretch with no guide data. */
 data class GuideCell(val start: Long, val stop: Long, val programme: Programme?)

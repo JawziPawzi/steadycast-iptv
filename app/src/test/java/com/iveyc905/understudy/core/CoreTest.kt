@@ -1,9 +1,10 @@
-package com.iveyc905.multiservertv.core
+package com.iveyc905.understudy.core
 
-import com.sun.net.httpserver.HttpServer
 import java.io.IOException
 import java.io.InputStream
-import java.net.InetSocketAddress
+import java.net.InetAddress
+import java.net.ServerSocket
+import kotlin.concurrent.thread
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -146,18 +147,30 @@ class CoreTest {
     }
 
     @Test fun realHttp() {
-        val srv = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        srv.createContext("/go") { it.responseHeaders.add("Location", "/ok"); it.sendResponseHeaders(302, -1); it.close() }
-        srv.createContext("/no") { it.sendResponseHeaders(403, -1); it.close() }
-        srv.createContext("/ok") { x ->
-            val b = java.io.ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { it.write("hi".toByteArray()) } }.toByteArray()
-            x.sendResponseHeaders(200, b.size.toLong()); x.responseBody.use { it.write(b) }
-        }
-        srv.start()
-        try {
-            val base = "http://127.0.0.1:${srv.address.port}"
+        val zipped = java.io.ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { it.write("hi".toByteArray()) } }.toByteArray()
+        ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { server ->
+            thread(isDaemon = true) {
+                while (!server.isClosed) runCatching {
+                    server.accept().use { c ->
+                        val lines = c.getInputStream().bufferedReader()
+                        val path = lines.readLine().split(" ")[1]
+                        while (lines.readLine().isNotEmpty()) Unit
+                        val (head, body) = when (path) {
+                            "/go" -> "302 Found\r\nLocation: /ok" to ByteArray(0)
+                            "/ok" -> "200 OK" to zipped
+                            else -> "403 Forbidden" to ByteArray(0)
+                        }
+                        c.getOutputStream().run {
+                            write("HTTP/1.1 $head\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                            write(body)
+                            flush()
+                        }
+                    }
+                }
+            }
+            val base = "http://127.0.0.1:${server.localPort}"
             assertEquals("hi", HttpFetcher().open("$base/go").reader().readText())
             assertThrows(LoginRejectedException::class.java) { HttpFetcher().open("$base/no") }
-        } finally { srv.stop(0) }
+        }
     }
 }

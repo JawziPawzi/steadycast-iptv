@@ -1,11 +1,11 @@
-package com.iveyc905.multiservertv
+package com.iveyc905.understudy
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import com.google.gson.Gson
-import com.iveyc905.multiservertv.core.Source
+import com.iveyc905.understudy.core.Source
 import java.io.File
 import java.security.KeyStore
 import javax.crypto.Cipher

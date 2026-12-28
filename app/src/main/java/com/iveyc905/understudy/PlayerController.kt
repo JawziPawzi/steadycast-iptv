@@ -1,4 +1,4 @@
-package com.iveyc905.multiservertv
+package com.iveyc905.understudy
 
 import android.content.Context
 import androidx.annotation.OptIn
@@ -16,12 +16,12 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import com.iveyc905.multiservertv.core.Channel
-import com.iveyc905.multiservertv.core.FailureBudget
-import com.iveyc905.multiservertv.core.Health
-import com.iveyc905.multiservertv.core.HttpFetcher
-import com.iveyc905.multiservertv.core.PlayTarget
-import com.iveyc905.multiservertv.core.SourceSession
+import com.iveyc905.understudy.core.Channel
+import com.iveyc905.understudy.core.FailureBudget
+import com.iveyc905.understudy.core.Health
+import com.iveyc905.understudy.core.HttpFetcher
+import com.iveyc905.understudy.core.PlayTarget
+import com.iveyc905.understudy.core.SourceSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job

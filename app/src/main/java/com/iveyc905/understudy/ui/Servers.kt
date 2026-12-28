@@ -1,4 +1,4 @@
-package com.iveyc905.multiservertv.ui
+package com.iveyc905.understudy.ui
 
 import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -36,16 +36,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import com.iveyc905.multiservertv.AppModel
-import com.iveyc905.multiservertv.EditTarget
-import com.iveyc905.multiservertv.Screen
-import com.iveyc905.multiservertv.core.Endpoint
-import com.iveyc905.multiservertv.core.EndpointStatus
-import com.iveyc905.multiservertv.core.Health
-import com.iveyc905.multiservertv.core.Source
-import com.iveyc905.multiservertv.core.SourceKind
-import com.iveyc905.multiservertv.core.UrlCheck
-import com.iveyc905.multiservertv.core.checkServerUrl
+import com.iveyc905.understudy.AppModel
+import com.iveyc905.understudy.EditTarget
+import com.iveyc905.understudy.Screen
+import com.iveyc905.understudy.core.Endpoint
+import com.iveyc905.understudy.core.EndpointStatus
+import com.iveyc905.understudy.core.Health
+import com.iveyc905.understudy.core.Source
+import com.iveyc905.understudy.core.SourceKind
+import com.iveyc905.understudy.core.UrlCheck
+import com.iveyc905.understudy.core.checkServerUrl
 import java.util.UUID
 import kotlinx.coroutines.launch
 

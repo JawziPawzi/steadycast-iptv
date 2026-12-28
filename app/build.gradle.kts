@@ -8,15 +8,16 @@ plugins {
 val keystore: String? = System.getenv("KEYSTORE_FILE")
 
 android {
-    namespace = "com.iveyc905.multiservertv"
+    namespace = "com.iveyc905.understudy"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.iveyc905.multiservertv"
+        applicationId = "com.iveyc905.understudy"
         minSdk = 23
         targetSdk = 35
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionName = "1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
         if (keystore != null) create("own") {
@@ -53,4 +54,7 @@ dependencies {
     implementation("com.google.code.gson:gson:2.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:core-ktx:1.6.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

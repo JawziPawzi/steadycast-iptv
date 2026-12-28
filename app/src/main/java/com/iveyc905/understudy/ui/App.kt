@@ -1,4 +1,4 @@
-package com.iveyc905.multiservertv.ui
+package com.iveyc905.understudy.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -25,10 +25,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import com.iveyc905.multiservertv.AppModel
-import com.iveyc905.multiservertv.EditTarget
-import com.iveyc905.multiservertv.R
-import com.iveyc905.multiservertv.Screen
+import com.iveyc905.understudy.AppModel
+import com.iveyc905.understudy.EditTarget
+import com.iveyc905.understudy.R
+import com.iveyc905.understudy.Screen
 
 @Composable
 fun AppRoot(model: AppModel, tv: Boolean) {

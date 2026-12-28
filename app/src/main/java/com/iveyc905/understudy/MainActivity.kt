@@ -1,4 +1,4 @@
-package com.iveyc905.multiservertv
+package com.iveyc905.understudy
 
 import android.app.UiModeManager
 import android.content.Context
@@ -8,7 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import com.iveyc905.multiservertv.ui.AppRoot
+import com.iveyc905.understudy.ui.AppRoot
 
 class MainActivity : ComponentActivity() {
     private val model: AppModel by viewModels()

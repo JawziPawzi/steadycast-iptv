@@ -1,4 +1,4 @@
-package com.iveyc905.multiservertv.ui
+package com.iveyc905.understudy.ui
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
@@ -47,11 +47,11 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
-import com.iveyc905.multiservertv.AppModel
-import com.iveyc905.multiservertv.PlayerController
-import com.iveyc905.multiservertv.R
-import com.iveyc905.multiservertv.Screen
-import com.iveyc905.multiservertv.core.GuideLayout
+import com.iveyc905.understudy.AppModel
+import com.iveyc905.understudy.PlayerController
+import com.iveyc905.understudy.R
+import com.iveyc905.understudy.Screen
+import com.iveyc905.understudy.core.GuideLayout
 import kotlinx.coroutines.delay
 
 /** Puts the remote's focus here when the screen opens. Does nothing on phones. */

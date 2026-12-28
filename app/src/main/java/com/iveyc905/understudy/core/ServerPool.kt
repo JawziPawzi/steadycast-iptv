@@ -1,4 +1,4 @@
-package com.iveyc905.multiservertv.core
+package com.iveyc905.understudy.core
 
 /** Decides which address to use next. Safe to call from any thread. */
 class ServerPool(
