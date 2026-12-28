@@ -54,7 +54,7 @@ Logins are encrypted on the device with an Android Keystore key and left out of 
 | `AppModel.kt`, `Store.kt` | App state and encrypted settings |
 | `ui/` | Compose screens for TV and phone |
 
-Run the unit tests with `./gradlew testReleaseUnitTest`. The workflow also runs the app on an emulated phone and TV against `ci/fake_server.py`, with one dead server, one that has broken streams and one that works, and saves screenshots.
+Run the unit tests with `./gradlew testReleaseUnitTest`. Starting the workflow by hand (**Actions > Build APK > Run workflow**) also runs the app on an emulated phone and TV against `ci/fake_server.py`, with one dead server, one that has broken streams and one that works, and saves screenshots.
 
 ## Not built yet
 
