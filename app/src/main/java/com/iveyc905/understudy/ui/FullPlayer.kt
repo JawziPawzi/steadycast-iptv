@@ -87,7 +87,13 @@ fun FullPlayer(model: AppModel) {
     }
     // The video holds focus unless a panel with buttons is open.
     LaunchedEffect(panel == Panel.NONE || panel == Panel.BANNER, controller.error, model.popup) {
-        if ((panel == Panel.NONE || panel == Panel.BANNER) && controller.error == null && model.popup == null) runCatching { focus.requestFocus() }
+        if ((panel == Panel.NONE || panel == Panel.BANNER) && controller.error == null && model.popup == null) {
+            // Removing the panel that had focus clears it a moment later, so ask again after that.
+            repeat(4) {
+                runCatching { focus.requestFocus() }
+                delay(60)
+            }
+        }
     }
     BackHandler(panel != Panel.NONE && panel != Panel.BANNER) { panel = Panel.NONE }
     if (!tv && !model.inPip) Immersive()

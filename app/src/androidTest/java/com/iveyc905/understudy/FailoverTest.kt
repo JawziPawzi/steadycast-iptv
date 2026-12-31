@@ -43,7 +43,7 @@ class FailoverTest {
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             lateinit var model: AppModel
-            scenario.onActivity { model = ViewModelProvider(it)[AppModel::class.java] }
+            scenario.onActivity { model = ViewModelProvider(it)[AppModel::class.java]; seen = model }
 
             waitFor("channels") { model.channels.size == 8 }
             assertEquals(Health.DOWN, model.statuses["a"]?.health)
@@ -197,6 +197,8 @@ class FailoverTest {
         }
     }
 
+    private var seen: AppModel? = null
+
     private fun waitFor(what: String, check: () -> Boolean) {
         val end = System.currentTimeMillis() + 60_000
         while (System.currentTimeMillis() < end) {
@@ -206,7 +208,8 @@ class FailoverTest {
             Thread.sleep(250)
         }
         shot("failed-waiting-for-${what.replace(' ', '-')}")
-        throw AssertionError("Timed out waiting for $what")
+        val m = seen
+        throw AssertionError("Timed out waiting for $what. channel=${m?.player?.channel?.name} playing=${m?.player?.playing} error=${m?.player?.error} popup=${m?.popup} screen=${m?.screen}")
     }
 
     private fun shot(name: String) {
