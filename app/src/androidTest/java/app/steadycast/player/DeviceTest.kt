@@ -1,6 +1,7 @@
 package app.steadycast.player
 
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.os.SystemClock
 import android.view.Choreographer
 import android.view.KeyEvent
@@ -70,6 +71,15 @@ abstract class DeviceTest {
         shot("failed-waiting-for-${what.replace(' ', '-')}")
         val m = seen
         throw AssertionError("Timed out waiting for $what. channel=${m?.player?.channel?.name} playing=${m?.player?.playing} error=${m?.player?.error} popup=${m?.popup} screen=${m?.screen}")
+    }
+
+    /** Whether there's video in the middle and near every corner. The test channels have no black in them. */
+    protected fun pictureFills(): Boolean {
+        val b = keys.uiAutomation.takeScreenshot()?.copy(Bitmap.Config.ARGB_8888, false) ?: return false
+        return listOf(0.5f to 0.5f, 0.05f to 0.05f, 0.95f to 0.05f, 0.05f to 0.95f, 0.95f to 0.95f).all { (x, y) ->
+            val p = b.getPixel((b.width * x).toInt(), (b.height * y).toInt())
+            Color.red(p) + Color.green(p) + Color.blue(p) > 90
+        }
     }
 
     protected fun shot(name: String) {

@@ -90,6 +90,11 @@ fun VideoSurface(
                     isFocusable = false
                     descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
+                    // The video only takes on a new size when the window is next drawn. If nothing else on
+                    // screen changes, that never comes and the picture stays small, so ask for it.
+                    addOnLayoutChangeListener { v, l, t, r, b, oldL, oldT, oldR, oldB ->
+                        if (r - l != oldR - oldL || b - t != oldB - oldT) v.post { videoSurfaceView?.requestLayout(); v.invalidate() }
+                    }
                 }
             },
             modifier = Modifier.fillMaxSize(),

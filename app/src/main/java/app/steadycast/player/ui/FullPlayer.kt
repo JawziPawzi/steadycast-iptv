@@ -29,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -214,8 +213,8 @@ fun FullPlayer(model: AppModel) {
     ) {
         val small = !model.inPip && film == null && (panel == Panel.SMALL || (panel == Panel.GROUPS && from == Panel.SMALL))
         Box(Modifier.fillMaxSize().background(if (small) Ink.Ground else Color.Black))
-        // A new surface for each size. A resized one can leave the picture shrunk in a corner.
-        key(small) { VideoSurface(model, if (small) Modifier.align(Alignment.TopEnd).padding(top = 48.dp, end = 48.dp).fillMaxWidth(0.52f).aspectRatio(16f / 9f) else Modifier.fillMaxSize(), focusRetry = true) }
+        // The same call either way, so the picture only changes size and doesn't start over.
+        VideoSurface(model, if (small) Modifier.align(Alignment.TopEnd).padding(top = 48.dp, end = 48.dp).fillMaxWidth(0.52f).aspectRatio(16f / 9f) else Modifier.fillMaxSize(), focusRetry = true)
         if (model.inPip) return@Box
         controller.notice?.let { NoticeBar(it, if (small) Modifier.align(Alignment.TopEnd).padding(top = 60.dp, end = 60.dp) else Modifier.align(Alignment.TopCenter).padding(top = 32.dp)) }
         Digits(digits, Modifier.align(Alignment.TopStart).padding(48.dp)) { model.playNumber(it); digits = "" }
