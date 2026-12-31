@@ -34,8 +34,13 @@ jobs:
       - name: Test and build
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'tv' }}
         run: ./gradlew testReleaseUnitTest assembleRelease --stacktrace
+      - name: Show which key signed it
+        run: |
+          signer=$("$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/release/*.apk | grep 'SHA-256')
+          echo "$signer"
+          if [ -n "$KEYSTORE_FILE" ]; then echo "Signed with your key. $signer" >> "$GITHUB_STEP_SUMMARY"; else echo "Not signed with your key. $signer" >> "$GITHUB_STEP_SUMMARY"; fi
       - uses: actions/upload-artifact@v4
         with:
           name: steadycast

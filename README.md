@@ -24,11 +24,11 @@ To install: unzip it, then open the APK on a phone, or run `adb install app-rele
 Android only installs an update if it has the same signature as the installed app. Without your own key, each build is signed differently, so you'd have to uninstall first and lose your servers.
 
 ```sh
-keytool -genkeypair -keystore release.keystore -alias tv -keyalg RSA -keysize 4096 -validity 10000
-base64 < release.keystore
+keytool -genkeypair -storetype PKCS12 -keystore steadycast.keystore -alias tv -keyalg RSA -keysize 4096 -validity 10950
+base64 < steadycast.keystore
 ```
 
-Under **Settings > Secrets and variables > Actions**, add `KEYSTORE_BASE64` (the output above), `KEYSTORE_PASSWORD` and `KEY_ALIAS` (`tv`). Use the same password for the keystore and key. Back the keystore up outside this repo.
+Under **Settings > Secrets and variables > Actions**, add `KEYSTORE_BASE64` (the output above) and `KEYSTORE_PASSWORD`. Add `KEY_ALIAS` too if yours isn't `tv`. Back up the keystore and password outside this repo: if they're lost, the next version needs an uninstall.
 
 ## Hiding groups
 
