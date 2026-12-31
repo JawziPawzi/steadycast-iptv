@@ -1,11 +1,14 @@
 package com.iveyc905.understudy
 
 import android.graphics.Bitmap
+import android.view.Choreographer
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.iveyc905.understudy.core.Endpoint
 import com.iveyc905.understudy.core.Source
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Shared by the tests that drive the real app. They need ci/fake_server.py running on the host. */
 abstract class DeviceTest {
@@ -24,12 +27,28 @@ abstract class DeviceTest {
         ),
     )
 
-    protected fun press(code: Int) { keys.sendKeyDownUpSync(code); Thread.sleep(700) }
+    protected fun press(code: Int) { settle(); keys.sendKeyDownUpSync(code); Thread.sleep(700) }
+
+    /**
+     * Waits for a second of steady frames. The emulator can stall for seconds at a time, and a key
+     * sent in the middle of that arrives before the screen has decided what has focus.
+     */
+    protected fun settle() {
+        val end = System.currentTimeMillis() + 20_000
+        var steadySince = System.currentTimeMillis()
+        while (System.currentTimeMillis() < end && System.currentTimeMillis() - steadySince < 1_000) {
+            val asked = System.currentTimeMillis()
+            val drawn = CountDownLatch(1)
+            keys.runOnMainSync { Choreographer.getInstance().postFrameCallback { drawn.countDown() } }
+            drawn.await(5, TimeUnit.SECONDS)
+            if (System.currentTimeMillis() - asked > 150) steadySince = System.currentTimeMillis()
+        }
+    }
 
     protected var seen: AppModel? = null
 
-    protected fun waitFor(what: String, check: () -> Boolean) {
-        val end = System.currentTimeMillis() + 60_000
+    protected fun waitFor(what: String, seconds: Int = 60, check: () -> Boolean) {
+        val end = System.currentTimeMillis() + seconds * 1_000L
         while (System.currentTimeMillis() < end) {
             var ok = false
             InstrumentationRegistry.getInstrumentation().runOnMainSync { ok = check() }

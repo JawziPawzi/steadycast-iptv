@@ -28,7 +28,7 @@ class FailoverTest : DeviceTest() {
             lateinit var model: AppModel
             scenario.onActivity { model = ViewModelProvider(it)[AppModel::class.java]; seen = model }
 
-            waitFor("channels") { model.channels.size == 8 }
+            waitFor("channels") { model.channels.size == 12 }
             assertEquals(Health.DOWN, model.statuses["a"]?.health)
             waitFor("guide") { model.epg.isNotEmpty() }
             Thread.sleep(3_000)
@@ -40,7 +40,7 @@ class FailoverTest : DeviceTest() {
             Thread.sleep(3_000)
             if (tv) keys.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             else scenario.onActivity { model.setHidden(listOf("s|News"), true) }
-            waitFor("group to hide") { model.shown.size == 7 && model.visibleChannels().none { it.category == "News" } }
+            waitFor("group to hide") { model.shown.size == 11 && model.visibleChannels().none { it.category == "News" } }
             Thread.sleep(1_000)
             shot("1b-groups")
             if (tv) {
@@ -48,7 +48,7 @@ class FailoverTest : DeviceTest() {
                 keys.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
                 waitFor("second group to hide") { model.shown.isEmpty() }
                 keys.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-                waitFor("second group to show") { model.shown.size == 7 }
+                waitFor("second group to show") { model.shown.size == 11 }
                 keys.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
                 waitFor("back to the guide") { model.screen == Screen.LIVE }
             } else scenario.onActivity { model.screen = Screen.LIVE }
@@ -69,6 +69,7 @@ class FailoverTest : DeviceTest() {
             shot("3-full-screen")
 
             fun hold(code: Int) {
+                settle()
                 val t = SystemClock.uptimeMillis()
                 keys.sendKeySync(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
                 for (n in 1..3) { Thread.sleep(200); keys.sendKeySync(KeyEvent(t, SystemClock.uptimeMillis(), KeyEvent.ACTION_DOWN, code, n)) }

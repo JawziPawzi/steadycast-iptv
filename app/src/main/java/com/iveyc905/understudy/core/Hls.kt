@@ -67,7 +67,10 @@ class HlsPlaylist(
         }
 
         private fun resolve(base: String, link: String): String =
-            if (link.startsWith("http://", true) || link.startsWith("https://", true)) link
-            else try { URI(base).resolve(link.replace(" ", "%20")).toString() } catch (e: Exception) { link }
+            if (isWeb(link)) link
+            // A playlist from the internet has no business pointing at this device's own files.
+            else try { URI(base).resolve(link.replace(" ", "%20")).toString().takeIf(::isWeb).orEmpty() } catch (e: Exception) { "" }
+
+        private fun isWeb(url: String) = url.startsWith("http://", true) || url.startsWith("https://", true)
     }
 }

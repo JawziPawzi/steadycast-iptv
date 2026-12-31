@@ -115,7 +115,7 @@ fun Chip(text: String, on: Boolean, hold: (() -> Unit)? = null, click: () -> Uni
 
 @Composable
 private fun SearchField(model: AppModel, modifier: Modifier = Modifier) =
-    Field(model.query, { model.query = it }, "Search channels", modifier)
+    Field(model.query, { model.query = it }, "Channel or ZIP code", modifier)
 
 @Composable
 private fun GroupsButton(model: AppModel) =
@@ -351,8 +351,13 @@ fun PhoneLive(model: AppModel) {
             }
             Filters(model)
         }
-        if (list.isEmpty()) Label(emptyMessage(model), modifier = Modifier.padding(20.dp), color = Ink.Muted)
+        val near = nearZip(model, model.query)
+        when {
+            near != null && (list.isEmpty() || near.all.isNotEmpty()) -> Label(near.note, modifier = Modifier.padding(20.dp, 10.dp), color = Ink.Muted)
+            list.isEmpty() -> Label(emptyMessage(model), modifier = Modifier.padding(20.dp), color = Ink.Muted)
+        }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp)) {
+            if (near != null) nearChannels(model, near) { if (model.settings.externalPlayer) model.playOutside(it) else model.play(it) }
             items(list, key = { it.key }) { c ->
                 LoadEpg(model, c)
                 PhoneRow(model, c, c.key == playing?.key)

@@ -132,7 +132,8 @@ private fun MoveBody(model: AppModel, c: Channel) {
         Action("Top", Modifier.weight(1f)) { model.move(c, 0) }
         Action("Bottom", Modifier.weight(1f)) { model.move(c, list.size) }
     }
-    Action("Done", Modifier.fillMaxWidth(), main = true) { model.popup = null }
+    // On a TV the highlight shows where the remote is, so only one button can have it.
+    Action("Done", Modifier.fillMaxWidth(), main = !LocalIsTv.current) { model.popup = null }
 }
 
 private val day get() = SimpleDateFormat("EEE", Locale.getDefault())

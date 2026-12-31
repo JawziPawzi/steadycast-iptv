@@ -153,6 +153,17 @@ $url/2.m3u8
         assertArrayEquals(packets(2, 1) + packets(2, 2) + packets(2, 3) + packets(2, 4), out.toByteArray())
     }
 
+    @Test fun appFetcherKeepsRedirectsAndReadsFiles() {
+        val http = object : Fetcher {
+            override fun open(url: String): InputStream = openAt(url).stream
+            override fun openAt(url: String) = Opened("x".byteInputStream(), "http://cdn/after")
+        }
+        assertEquals("http://cdn/after", AppFetcher(http).openAt("http://a").url)
+        val f = File.createTempFile("my list", ".m3u").apply { writeText("#EXTM3U"); deleteOnExit() }
+        assertEquals("#EXTM3U", AppFetcher(http).open(f.toURI().toString()).reader().readText())
+        assertEquals("", HlsPlaylist.parse("#EXTM3U\n#EXTINF:1,\nfile:///data/secret\n", "http://h/a").segments.single().url)
+    }
+
     @Test fun feedTellsStreamsApart() {
         val ts = ByteArray(50) + packets(10, 1)
         assertNotNull("Joined partway through a packet", LiveFeed.open({ ts.inputStream() }, "http://a"))
@@ -237,6 +248,7 @@ $url/2.m3u8
         val now = Schedule.recover(all, 50)
         assertEquals(listOf("SCHEDULED", "DONE", "FAILED", "SCHEDULED", "DONE"), now.map { it.state.name })
         assertEquals(listOf("on"), Schedule.due(now, 50).map { it.id })
+        assertEquals("Only what never started is missed", listOf("RECORDING", "RECORDING", "FAILED", "SCHEDULED", "DONE"), Schedule.expire(all, 50).map { it.state.name })
         assertEquals(80L, Schedule.nextStart(now.drop(1), 50))
         assertEquals(listOf("on"), Schedule.overlapping(now, now[3]).map { it.id })
         assertEquals("Rail Sea 12 on-2.ts", Schedule.fileName(now[0].copy(title = "Rail/Sea: 12?"), 1, "ts").replace("RailSea", "Rail Sea"))

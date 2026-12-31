@@ -53,6 +53,13 @@ object Recordings {
         save(context)
     }
 
+    /** Marks what was missed, so it doesn't look as if it's still to come. */
+    @Synchronized
+    fun expire(context: Context) {
+        val next = Schedule.expire(list, System.currentTimeMillis())
+        if (next != list) { list = next; save(context) }
+    }
+
     /** Also deletes its files. */
     @Synchronized
     fun remove(context: Context, id: String) {

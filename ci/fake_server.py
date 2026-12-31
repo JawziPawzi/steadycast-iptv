@@ -10,7 +10,8 @@ VIDEO = open(sys.argv[1], "rb").read()
 VIDEO_SECONDS = 240
 FILM = open(sys.argv[2], "rb").read()
 FILMS = ["The Long Platform (2021)", "Coastline by Rail", "Winter Cup", "A Quiet Harbor", "Bread School: The Movie", "Second Stage"]
-NAMES = ["Northline News", "Harbor 5", "Field Sports", "Kitchen Table", "Late Reel", "Little Orchard", "Second Stage", "Open Road"]
+NAMES = ["Northline News", "Harbor 5", "Field Sports", "Kitchen Table", "Late Reel", "Little Orchard", "Second Stage", "Open Road",
+         "US: CNN HD", "US| FOX 32 Chicago", "US: ESPN 2 FHD", "US: ABC 7 Chicago WLS HD"]
 SHOWS = ["Evening Report", "Coastline by Rail", "Winter Cup", "Bread School", "The Long Platform", "Moss and Pip"]
 
 

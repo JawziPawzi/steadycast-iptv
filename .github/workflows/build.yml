@@ -47,6 +47,36 @@ jobs:
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
+  # Publishes the first build on main of each new versionName. Later builds of it stay under Actions.
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: steadycast
+          path: apk
+      - name: Publish a release if this version is new
+        env:
+          HAS_KEY: ${{ secrets.KEYSTORE_BASE64 != '' }}
+        run: |
+          version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          if [ "$HAS_KEY" != true ]; then
+            echo "::warning::Not published, because without a signing key nobody could install the next version over it."
+          elif gh release view "v$version" >/dev/null 2>&1; then
+            echo "v$version is already published."
+          else
+            mv "$(find apk -name '*.apk' | head -1)" "steadycast-$version.apk"
+            gh release create "v$version" "steadycast-$version.apk" --target "$GITHUB_SHA" --title "Steadycast $version" --generate-notes
+          fi
+
   # Slow, so it only runs when started by hand: Actions > Build APK > Run workflow.
   run-app:
     if: github.event_name == 'workflow_dispatch'
@@ -82,6 +112,8 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          DEVICE: ${{ matrix.device }}
         with:
           api-level: ${{ matrix.api }}
           target: ${{ matrix.target }}
@@ -89,6 +121,7 @@ jobs:
           profile: ${{ matrix.profile }}
           disable-animations: true
           disk-size: 2048M
+          ram-size: 3072M
           emulator-boot-timeout: 420
           script: bash ci/run_on_device.sh
       - uses: actions/upload-artifact@v4

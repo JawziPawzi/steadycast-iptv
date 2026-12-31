@@ -33,15 +33,20 @@ object Schedule {
      * Tidies the list after the app or device restarted. A recording cut off by that carries on if
      * there's time left, and one whose time went by while the device was off is marked as missed.
      */
-    fun recover(all: List<Recording>, now: Long) = all.map { r ->
+    fun recover(all: List<Recording>, now: Long) = expire(all, now).map { r ->
         when {
             r.state == RecordingState.RECORDING && r.stop > now -> r.copy(state = RecordingState.SCHEDULED)
             r.state == RecordingState.RECORDING && r.files.isNotEmpty() -> r.copy(state = RecordingState.DONE, note = "Cut short because the app or device stopped.")
-            r.state == RecordingState.RECORDING || (r.state == RecordingState.SCHEDULED && r.stop <= now) ->
-                r.copy(state = if (r.files.isEmpty()) RecordingState.FAILED else RecordingState.DONE, note = "The device was off or asleep.")
+            r.state == RecordingState.RECORDING -> missed(r)
             else -> r
         }
     }
+
+    /** Marks anything that never got to start before its time ran out. Safe while others are recording. */
+    fun expire(all: List<Recording>, now: Long) = all.map { r -> if (r.state == RecordingState.SCHEDULED && r.stop <= now) missed(r) else r }
+
+    private fun missed(r: Recording) =
+        r.copy(state = if (r.files.isEmpty()) RecordingState.FAILED else RecordingState.DONE, note = "The device was off, asleep or too busy.")
 
     /** Other recordings from the same source at the same time. Each one uses a stream of its own. */
     fun overlapping(all: List<Recording>, r: Recording) = all.filter {

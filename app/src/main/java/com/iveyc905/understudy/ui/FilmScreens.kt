@@ -217,7 +217,7 @@ fun FilmDetailsScreen(model: AppModel) {
                         val facts = listOfNotNull(
                             d?.released?.takeIf { it.length >= 4 }?.take(4), d?.seconds?.takeIf { it > 0 }?.let { length(it) },
                             f.rating.takeIf { it > 0 }?.let { "Rated %.1f".format(it) }, d?.genre?.ifBlank { null }, f.category.ifBlank { null },
-                        )
+                        ).distinct()
                         if (facts.isNotEmpty()) Label(facts.joinToString("  ·  "), 14 to 17, color = Ink.Muted)
                         if (tv) Words(d?.plot, d?.cast, d?.director)
                         if (d == null) Label(if (model.detailProblem) "Your servers didn't respond." else "Loading", 15 to 18, color = Ink.Muted)

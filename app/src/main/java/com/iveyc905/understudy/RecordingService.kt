@@ -14,7 +14,9 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
-import com.iveyc905.understudy.core.HttpFetcher
+import com.iveyc905.understudy.core.AppFetcher
+import com.iveyc905.understudy.core.Channel
+import com.iveyc905.understudy.core.LoginRejectedException
 import com.iveyc905.understudy.core.RecordJob
 import com.iveyc905.understudy.core.Recording
 import com.iveyc905.understudy.core.RecordingState
@@ -35,7 +37,7 @@ import kotlinx.coroutines.withContext
 /** Records in the background, so it carries on when the app is closed. Runs only while something is recording. */
 class RecordingService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val fetcher = HttpFetcher()
+    private val fetcher = AppFetcher()
     private val busy = HashSet<String>()
     private var awake: PowerManager.WakeLock? = null
     private var wifi: WifiManager.WifiLock? = null
@@ -47,6 +49,7 @@ class RecordingService : Service() {
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         ServiceCompat.startForeground(this, NOTE, notification(), type)
         Recordings.load(this)
+        Recordings.expire(this)
         for (r in Schedule.due(Recordings.list, System.currentTimeMillis())) if (busy.add(r.id)) scope.launch {
             stayAwake()
             try {
@@ -123,13 +126,13 @@ class RecordingService : Service() {
     }
 
     /** Keeps trying, because the network may still be coming up after the device wakes. */
-    private fun findChannel(session: SourceSession, r: Recording, end: () -> Long): com.iveyc905.understudy.core.Channel? {
+    private fun findChannel(session: SourceSession, r: Recording, end: () -> Long): Channel? {
         while (System.currentTimeMillis() < end()) {
             try {
                 return session.loadChannels().firstOrNull { it.key == r.channelKey }
             } catch (e: IOException) {
                 Thread.sleep(5_000)
-            } catch (e: com.iveyc905.understudy.core.LoginRejectedException) {
+            } catch (e: LoginRejectedException) {
                 Thread.sleep(15_000)
             }
         }

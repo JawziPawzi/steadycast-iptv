@@ -1,8 +1,10 @@
 package com.iveyc905.understudy.core
 
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.util.zip.GZIPInputStream
 
@@ -16,6 +18,14 @@ fun interface Fetcher {
 }
 
 class Opened(val stream: InputStream, val url: String)
+
+/** Also reads playlists imported from a file. Everything else goes to [http]. */
+class AppFetcher(private val http: Fetcher = HttpFetcher()) : Fetcher {
+    override fun open(url: String): InputStream = openAt(url).stream
+
+    override fun openAt(url: String): Opened =
+        if (url.startsWith("file:")) Opened(File(URI(url)).inputStream(), url) else http.openAt(url)
+}
 
 /** Error messages never include the URL, because Xtream URLs carry the password. */
 class HttpFetcher(

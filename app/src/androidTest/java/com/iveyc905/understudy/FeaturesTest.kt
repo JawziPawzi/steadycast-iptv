@@ -1,5 +1,7 @@
 package com.iveyc905.understudy
 
+import android.os.Process
+import android.util.Log
 import android.view.KeyEvent
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
@@ -8,6 +10,7 @@ import com.iveyc905.understudy.core.Film
 import com.iveyc905.understudy.core.FilmKind
 import com.iveyc905.understudy.core.RecordingState
 import java.io.File
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,7 +27,7 @@ class FeaturesTest : DeviceTest() {
             scenario.onActivity { model = ViewModelProvider(it)[AppModel::class.java]; seen = model }
             fun ui(act: () -> Unit) = scenario.onActivity { act() }
             fun <T> read(get: () -> T): T { var v: T? = null; keys.runOnMainSync { v = get() }; @Suppress("UNCHECKED_CAST") return v as T }
-            waitFor("channels") { model.channels.size == 8 }
+            waitFor("channels") { model.channels.size == 12 }
             if (tv) keys.setInTouchMode(false)
 
             // Pause and rewind live TV
@@ -45,14 +48,24 @@ class FeaturesTest : DeviceTest() {
             ui { model.player.goLive() }
             waitFor("return to live") { model.player.playing && model.player.behind() < late }
 
+            for (minutes in listOf(30, 0)) {
+                ui { model.change(model.settings.copy(pauseMinutes = minutes)); model.play(model.channels[1]) { model.screen = Screen.PLAYER } }
+                waitFor("playback with $minutes minutes of rewind") { model.player.playing }
+                Thread.sleep(8_000)
+                val before = Process.getElapsedCpuTime()
+                Thread.sleep(10_000)
+                Log.i("SteadycastTest", "Watching with $minutes minutes of rewind uses ${(Process.getElapsedCpuTime() - before) / 100}% of one core")
+            }
+            ui { model.change(model.settings.copy(pauseMinutes = 30)) }
+
             // Record one channel while watching another
-            ui { val t = System.currentTimeMillis(); model.record(model.channels[2], "Winter Cup", t, t + 20_000, padded = false) }
+            ui { val t = System.currentTimeMillis(); model.record(model.channels[2], "Winter Cup", t, t + 60_000, padded = false) }
             waitFor("recording to start") { Recordings.list.any { it.state == RecordingState.RECORDING && it.files.isNotEmpty() } }
             assertTrue("Watching shouldn't stop", read { model.player.playing })
             ui { model.screen = Screen.RECORDINGS }
             Thread.sleep(2_000)
             shot("7-recording")
-            waitFor("recording to finish") { Recordings.list.single().state == RecordingState.DONE }
+            waitFor("recording to finish", 120) { Recordings.list.single().state == RecordingState.DONE }
             val r = read { Recordings.list.single() }
             assertTrue("Recording is empty", File(r.files.single()).length() > 100_000)
             ui { model.play(r) }
@@ -62,9 +75,9 @@ class FeaturesTest : DeviceTest() {
             waitFor("Back to the recordings") { model.screen == Screen.RECORDINGS && model.player.film == null }
 
             // One that starts later, from the device's alarm
-            ui { val t = System.currentTimeMillis(); model.record(model.channels[3], "Bread School", t + 6_000, t + 18_000, padded = false) }
+            ui { val t = System.currentTimeMillis(); model.record(model.channels[3], "Bread School", t + 10_000, t + 50_000, padded = false) }
             assertEquals(RecordingState.SCHEDULED, read { Recordings.list.first { it.title == "Bread School" }.state })
-            waitFor("the scheduled recording") { Recordings.list.first { it.title == "Bread School" }.let { it.state == RecordingState.DONE && it.bytes > 0 } }
+            waitFor("the scheduled recording", 120) { Recordings.list.first { it.title == "Bread School" }.let { it.state == RecordingState.DONE && it.bytes > 0 } }
             shot("7c-recordings")
             ui { model.removeRecording(r) }
             assertTrue("Deleting should remove the file", !File(r.files.single()).exists())
@@ -141,6 +154,23 @@ class FeaturesTest : DeviceTest() {
             }
             ui { model.popup = null; model.resetOrder(); assertEquals("Harbor 5", model.visibleChannels()[1].name) }
 
+            // Channels near a ZIP code
+            val near = runBlocking { model.nearZip("60601") }!!.second
+            assertEquals(listOf("US: ABC 7 Chicago WLS HD", "US| FOX 32 Chicago"), near.local.map { it.name })
+            assertEquals(listOf("US: ESPN 2 FHD", "US: CNN HD"), near.cable.map { it.name })
+            if (tv) {
+                ui { model.screen = Screen.SEARCH }
+                Thread.sleep(1_500)
+                settle()
+                keys.sendStringSync("60601")
+            } else ui { model.query = "60601" }
+            Thread.sleep(3_000)
+            settle()
+            shot("10c-zip-code")
+            ui { model.query = ""; model.saveGroup("Near Chicago, IL", near.local + near.cable); model.saveGroup("Near Chicago, IL", near.local) }
+            assertEquals("Saving again should replace it", listOf(2), read { model.config.customGroups.filter { it.name == "Near Chicago, IL" }.map { it.channels.size } })
+            ui { model.screen = Screen.LIVE }
+
             // Multiview
             ui { model.play(model.channels[1]) }
             waitFor("a channel before multiview") { model.player.playing }
@@ -158,7 +188,7 @@ class FeaturesTest : DeviceTest() {
 
             // ci/run_on_device.sh checks this one, because it needs the app to be closed.
             ui { model.change(model.settings.copy(startOnBoot = true)) }
-            waitFor("everything to be saved") { Store(app).load()!!.let { it.settings.startOnBoot && it.customGroups.size == 1 && it.progress.isNotEmpty() } }
+            waitFor("everything to be saved") { Store(app).load()!!.let { it.settings.startOnBoot && it.customGroups.size == 2 && it.progress.isNotEmpty() } }
         }
     }
 }

@@ -28,7 +28,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -226,7 +225,7 @@ private fun Banner(model: AppModel, c: Channel) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(5.dp)) {
             Label(if (model.settings.showNumbers) "${c.number}  ${c.name}" else c.name, 15 to 19, color = Ink.Muted, lines = 1)
             Label(if (span != null) controller.archiveTitle else now?.title ?: "No guide for this channel", 20 to 28, weight = FontWeight.SemiBold, lines = 1)
-            val behind by produceState(0L, controller) { while (true) { value = controller.behind(); delay(1_000) } }
+            val behind = polled(controller, 1_000) { controller.behind() }
             if (behind > LATE) Label("${time(behind)} behind live", 14 to 17, color = Ink.Focus)
             if (span != null) Label("Catch-up from ${clock(span.start)}", 14 to 17, color = Ink.Muted)
             else if (now != null) {
@@ -244,13 +243,21 @@ private fun Banner(model: AppModel, c: Channel) {
     }
 }
 
+/** The player doesn't announce its position, so this asks for it again and again. */
+@Composable
+private fun <T> polled(key: Any, everyMs: Long, get: () -> T): T {
+    var value by remember(key) { mutableStateOf(get()) }
+    LaunchedEffect(key) { while (true) { value = get(); delay(everyMs) } }
+    return value
+}
+
 /** Being a few seconds behind is normal for a stream. */
 private const val LATE = 15_000L
 
 @Composable
 private fun FilmBanner(model: AppModel, film: Film, touched: () -> Unit) {
     val controller = model.player
-    val (at, length) = produceState(0L to 0L, film.key) { while (true) { value = controller.filmProgress(); delay(500) } }.value
+    val (at, length) = polled(film.key, 500) { controller.filmProgress() }
     var dragged by remember(film.key) { mutableStateOf<Float?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (film.subtitle.isNotBlank()) Label(film.subtitle, 15 to 19, color = Ink.Muted, lines = 1)
@@ -304,7 +311,7 @@ private fun Controls(model: AppModel, c: Channel, activity: MainActivity?, skip:
     val now = model.epg[c.key]?.let { GuideLayout.current(it, model.now) }
     val past = controller.archive != null
     val step = model.settings.skipSeconds
-    val late by produceState(false, controller) { while (true) { value = controller.behind() > LATE; delay(1_000) } }
+    val late = polled(controller, 1_000) { controller.behind() > LATE }
     val buttons = listOfNotNull<Pair<String, () -> Unit>>(
         (if (controller.wanted) "Pause" else "Play") to { controller.togglePlay() },
         if (past || controller.canRewind) "Back $step s" to { skip(-step) } else null,

@@ -13,26 +13,28 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.iveyc905.understudy.core.AppFetcher
 import com.iveyc905.understudy.core.Archive
 import com.iveyc905.understudy.core.Backup
 import com.iveyc905.understudy.core.Channel
 import com.iveyc905.understudy.core.CustomGroup
 import com.iveyc905.understudy.core.Endpoint
 import com.iveyc905.understudy.core.EndpointStatus
-import com.iveyc905.understudy.core.Fetcher
 import com.iveyc905.understudy.core.Film
 import com.iveyc905.understudy.core.FilmItem
 import com.iveyc905.understudy.core.Films
 import com.iveyc905.understudy.core.Groups
 import com.iveyc905.understudy.core.GuideLayout
 import com.iveyc905.understudy.core.Health
-import com.iveyc905.understudy.core.HttpFetcher
 import com.iveyc905.understudy.core.Lineup
 import com.iveyc905.understudy.core.LoginRejectedException
 import com.iveyc905.understudy.core.Programme
 import com.iveyc905.understudy.core.Progress
+import com.iveyc905.understudy.core.LocalChannels
+import com.iveyc905.understudy.core.LocalTv
 import com.iveyc905.understudy.core.Recording
 import com.iveyc905.understudy.core.RecordingState
+import com.iveyc905.understudy.core.TvArea
 import com.iveyc905.understudy.core.Reminder
 import com.iveyc905.understudy.core.Schedule
 import com.iveyc905.understudy.core.Settings
@@ -75,8 +77,7 @@ data class EditTarget(val sourceId: String? = null, val endpointId: String? = nu
 
 class AppModel(app: Application) : AndroidViewModel(app) {
     private val store = Store(app)
-    private val http = HttpFetcher()
-    private val fetcher = Fetcher { url -> if (url.startsWith("file:")) File(Uri.parse(url).path!!).inputStream() else http.open(url) }
+    private val fetcher = AppFetcher()
     private val sessions = HashMap<String, SourceSession>()
     private val bySource = HashMap<String, List<Channel>>()
     private val loads = HashMap<String, Job>()
@@ -151,6 +152,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             var ticks = 0
             while (isActive) {
                 now = System.currentTimeMillis()
+                Recordings.expire(getApplication())
                 checkReminders()
                 refreshStale()
                 if (player.playing) saveProgress()
@@ -344,6 +346,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun addGroup(name: String, first: Channel? = null) =
         update(config.copy(customGroups = config.customGroups + CustomGroup(UUID.randomUUID().toString(), name.trim(), listOfNotNull(first?.key))))
 
+    /** Keeps the channels near a ZIP code as a group, replacing the one saved before under that name. */
+    fun saveGroup(name: String, channels: List<Channel>) {
+        val old = config.customGroups.firstOrNull { it.name == name }
+        val g = CustomGroup(old?.id ?: UUID.randomUUID().toString(), name, channels.map { it.key })
+        update(config.copy(customGroups = if (old == null) config.customGroups + g else config.customGroups.map { if (it.id == g.id) g else it }))
+        say("Saved as the group $name.")
+    }
+
     fun renameGroup(id: String, name: String) = update(config.copy(customGroups = config.customGroups.map { if (it.id == id) it.copy(name = name.trim()) else it }))
 
     fun removeGroup(id: String) {
@@ -374,6 +384,20 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun resetOrder() {
         update(config.copy(orders = emptyMap()))
         publishChannels()
+    }
+
+    // Channels near a ZIP code
+
+    /** Loaded the first time someone searches for a ZIP code. */
+    private val localTv by lazy {
+        fun open(name: String) = getApplication<Application>().assets.open("local/$name")
+        LocalTv(open("zips.bin").use { it.readBytes() }, open("stations.tsv").use { it.readBytes().decodeToString() })
+    }
+
+    /** Null if there's no such ZIP code. */
+    suspend fun nearZip(zip: String): Pair<TvArea, LocalChannels>? {
+        val channels = shown
+        return withContext(Dispatchers.Default) { localTv.area(zip)?.let { it to localTv.match(it, channels) } }
     }
 
     // Movies, series and recordings
