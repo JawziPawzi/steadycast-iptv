@@ -112,7 +112,7 @@ fun SearchScreen(model: AppModel) {
                         Glyph(if (f.kind == FilmKind.MOVIE) R.drawable.ic_movie else R.drawable.ic_series, null)
                         Column(Modifier.weight(1f)) {
                             Label(f.title, 17 to 19, weight = FontWeight.SemiBold, lines = 1)
-                            Label(listOf(f.kind.label, f.category).filter { it.isNotBlank() }.joinToString(", "), 14 to 16, lines = 1)
+                            Label(listOf(f.kind.label, model.groupName(f.category)).filter { it.isNotBlank() }.joinToString(", "), 14 to 16, lines = 1)
                         }
                     }
                 }

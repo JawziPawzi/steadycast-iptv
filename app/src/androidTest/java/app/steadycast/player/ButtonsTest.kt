@@ -6,6 +6,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.steadycast.player.core.GuideAction
 import app.steadycast.player.core.PlayerAction
+import app.steadycast.player.core.Programme
 import app.steadycast.player.core.RemoteButton
 import app.steadycast.player.core.Settings
 import kotlinx.coroutines.runBlocking
@@ -28,6 +29,13 @@ class ButtonsTest : DeviceTest() {
             fun <T> read(get: () -> T): T { var v: T? = null; keys.runOnMainSync { v = get() }; @Suppress("UNCHECKED_CAST") return v as T }
             waitFor("channels") { model.channels.size == 12 }
             waitFor("guide") { model.epg.size > 3 }
+
+            // Group names. The fake server's groups are "News" and "Shows".
+            ui { model.category = "Shows"; model.change(model.settings.copy(cleanNames = true, groupPrefixes = listOf("Sh"), groupSuffixes = listOf("ews"))) }
+            assertEquals("Only whole words go", "Shows", read { model.groupName("Shows") })
+            assertEquals("Action", read { model.change(model.settings.copy(groupPrefixes = listOf("EN -"))); model.groupName("EN - Action") })
+            assertEquals("Groups still open and hide by the provider's name", 11, read { model.visibleChannels().size })
+            ui { model.showAll(); model.change(Settings()) }
 
             // Channel names
             val before = read { model.channels.map { it.key } }
@@ -147,6 +155,22 @@ class ButtonsTest : DeviceTest() {
         about("a channel number in the guide") { it.channel.name == "Harbor 5" }
         assertEquals("Moving in the guide doesn't change channel", "Harbor 5", model.player.channel?.name)
         close()
+        // Up and Down stay in one column, however long the programs beside each other are.
+        fun programme(): Programme { press(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); about("a program") { it.programme != null }; return (model.popup as Popup.About).programme!!.also { close() } }
+        for (key in List(6) { KeyEvent.KEYCODE_DPAD_DOWN } + List(6) { KeyEvent.KEYCODE_DPAD_UP }) {
+            press(key)
+            val p = programme()
+            assertTrue("Should stay on what's on now, but went to ${p.title}", System.currentTimeMillis() in p.start until p.stop)
+        }
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        val column = programme().start
+        for (key in List(4) { KeyEvent.KEYCODE_DPAD_DOWN } + List(4) { KeyEvent.KEYCODE_DPAD_UP }) {
+            press(key)
+            val p = programme()
+            assertTrue("Should stay in the same column, but went to ${p.title}", column in p.start until p.stop)
+        }
+        shot("25b-same-column")
+        press(KeyEvent.KEYCODE_DPAD_LEFT)
         hold(KeyEvent.KEYCODE_DPAD_LEFT, 8)
         waitFor("past programs to load") { model.epg[model.channels[1].key].orEmpty().any { it.stop < model.now - 3_600_000 } }
         Thread.sleep(1_500)

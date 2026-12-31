@@ -56,6 +56,8 @@ data class Settings(
     val cleanNames: Boolean = false,
     val prefixes: List<String> = emptyList(),
     val suffixes: List<String> = emptyList(),
+    val groupPrefixes: List<String> = emptyList(),
+    val groupSuffixes: List<String> = emptyList(),
 
     val lockSettings: Boolean = false,
     val hideNewGroups: Boolean = false,

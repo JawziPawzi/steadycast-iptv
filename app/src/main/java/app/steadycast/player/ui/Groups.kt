@@ -33,7 +33,7 @@ fun GroupsScreen(model: AppModel) {
     var find by remember { mutableStateOf("") }
     val placed = remember { mutableStateOf(false) }
     val all = remember(model.channels) { Groups.of(model.channels) }
-    val list = remember(all, find) { all.filter { nameOf(it).contains(find.trim(), true) } }
+    val list = remember(all, find) { all.filter { it.name.contains(find.trim(), true) || model.nameOf(it).contains(find.trim(), true) } }
     val hidden = model.config.hiddenGroups
     val filtered = find.isNotBlank()
     Column(
@@ -62,7 +62,7 @@ fun GroupsScreen(model: AppModel) {
                 ) {
                     Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Label(nameOf(g), 17 to 20, weight = FontWeight.SemiBold, lines = 1)
+                            Label(model.nameOf(g), 17 to 20, weight = FontWeight.SemiBold, lines = 1)
                             val count = if (g.count == 1) "1 channel" else "${g.count} channels"
                             val from = if (model.config.sources.size > 1) model.source(g.sourceId)?.name?.let { ", $it" }.orEmpty() else ""
                             Label(count + from, 14 to 16, lines = 1)
@@ -76,4 +76,4 @@ fun GroupsScreen(model: AppModel) {
     }
 }
 
-private fun nameOf(g: Group) = g.name.ifBlank { "No group" }
+private fun AppModel.nameOf(g: Group) = groupName(g.name).ifBlank { "No group" }

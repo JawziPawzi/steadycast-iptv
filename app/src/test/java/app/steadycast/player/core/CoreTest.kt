@@ -129,6 +129,15 @@ class CoreTest {
         r.zipWithNext { x, y -> assertEquals(x.stop, y.start) }
     }
 
+    @Test fun theCurrentProgramComesFirst() {
+        val guide = listOf(Programme(0, 15, "over"), Programme(15, 40, "on now"), Programme(40, 90, "next"))
+        assertEquals(listOf("on now", "next"), GuideLayout.currentRow(guide, 0, 60, 20).map { it.programme?.title })
+        assertEquals(0L to 40L, GuideLayout.currentRow(guide, 0, 60, 20)[0].let { it.start to it.stop })
+        assertEquals(listOf("over", "on now", "next"), GuideLayout.currentRow(guide, 0, 60, 10).map { it.programme?.title })
+        assertEquals(listOf(null, "next"), GuideLayout.currentRow(listOf(guide[0], guide[2]), 0, 60, 20).map { it.programme?.title })
+        assertEquals(1, GuideLayout.currentRow(emptyList(), 0, 60, 20).size)
+    }
+
     @Test fun hidingAGroupLeavesOtherSourcesAlone() {
         fun c(s: String, g: String, n: String) = Channel(sourceId = s, category = g, name = n)
         val all = listOf(c("a", "News", "1"), c("a", "Kids", "2"), c("b", "News", "3"), c("a", "News", "4"), c("a", "", "5"))
@@ -224,10 +233,10 @@ http://h/c?t=1
         assertEquals("s|a", ChannelNames.clean(same, listOf("US:"), emptyList()).single().key)
         assertSame(same, ChannelNames.clean(same, emptyList(), emptyList()))
 
-        val list = listOf("US: CNN HD", "US: ESPN FHD", "US| FOX", "[UK] BBC One HD", "|CA| CTV", "Harbor 5", "UK - Sky \u1D34\u1D30", "Northline News").map { Channel(name = it) }
+        val list = listOf("US: CNN HD", "US: ESPN FHD", "US| FOX", "[UK] BBC One HD", "|CA| CTV", "Harbor 5", "UK - Sky \u1D34\u1D30", "Northline News")
         assertEquals(listOf("US:" to 2, "US|" to 1, "[UK]" to 1, "|CA|" to 1, "UK -" to 1), ChannelNames.prefixesIn(list))
         assertEquals(listOf("HD" to 2, "FHD" to 1, "\u1D34\u1D30" to 1), ChannelNames.suffixesIn(list))
-        assertEquals(listOf("CTV", "Sky"), ChannelNames.clean(listOf(list[4], list[6]), listOf("|CA|", "UK -"), listOf("\u1D34\u1D30")).map { it.name })
+        assertEquals(listOf("CTV", "Sky"), ChannelNames.clean(listOf(list[4], list[6]).map { Channel(name = it) }, listOf("|CA|", "UK -"), listOf("\u1D34\u1D30")).map { it.name })
     }
 
     /** The defaults are TiviMate's, so check them all against its own list. */

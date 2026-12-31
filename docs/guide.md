@@ -66,7 +66,7 @@ On a TV, the guide opens on **Favorites**, or on all channels if you have no fav
 
 ## Tidier channel names
 
-**Settings > TV guide > Prefixes to remove** and **Suffixes to remove** turn `US: CNN FHD` into `CNN` everywhere in the app. Both list what they find in your channel names, so you can pick instead of typing. **Channel names editor** turns it all on or off. Failover, favorites and ZIP code search still go by the provider's names. To change one channel, hold OK on it and choose **Rename channel**.
+**Settings > TV guide > Prefixes to remove** and **Suffixes to remove** turn `US: CNN FHD` into `CNN` everywhere in the app. Both list what they find in your channel names, so you can pick instead of typing. **Group prefixes to remove** and **Group suffixes to remove** do the same for group names, including movies and series. **Channel names editor** turns it all on or off. Failover, favorites and ZIP code search still go by the provider's names. To change one channel, hold OK on it and choose **Rename channel**.
 
 ## Hiding groups
 

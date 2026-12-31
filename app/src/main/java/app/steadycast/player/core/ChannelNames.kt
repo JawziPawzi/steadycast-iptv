@@ -1,6 +1,6 @@
 package app.steadycast.player.core
 
-/** Takes the clutter off channel names, such as "US: " in front or " FHD" behind. */
+/** Takes the clutter off channel and group names, such as "US: " in front or " FHD" behind. */
 object ChannelNames {
     private const val SEPARATORS = " :|\u2503\u258E-\u2013\u2022"
     private val PREFIX = Regex("""^\s*([|\[(\u2503]\s*[^|\])\u2503]{1,12}[|\])\u2503]|[^\s:|\u2503\u258E][^:|\u2503\u258E]{0,11}[:|\u2503\u258E]|\p{Lu}{2,4} [-\u2013](?= ))""")
@@ -12,10 +12,16 @@ object ChannelNames {
     /** Keys stay the same, so favorites, history and failover don't notice. */
     fun clean(channels: List<Channel>, prefixes: List<String>, suffixes: List<String>): List<Channel> {
         if (prefixes.isEmpty() && suffixes.isEmpty()) return channels
+        val cleaner = Cleaner(prefixes, suffixes)
+        return channels.map { c -> cleaner.clean(c.name).let { if (it == c.name) c else c.copy(name = it) } }
+    }
+
+    class Cleaner(prefixes: List<String>, suffixes: List<String>) {
         // Longest first, so "US HD:" goes before "US". By letter, because lists can hold tens of thousands of channels.
-        val front = prefixes.sortedByDescending { it.length }.groupBy { it.first().lowercaseChar() }
-        val back = suffixes.sortedByDescending { it.length }.groupBy { it.last().lowercaseChar() }
-        return channels.map { c -> clean(c.name, front, back).let { if (it == c.name) c else c.copy(name = it) } }
+        private val front = prefixes.sortedByDescending { it.length }.groupBy { it.first().lowercaseChar() }
+        private val back = suffixes.sortedByDescending { it.length }.groupBy { it.last().lowercaseChar() }
+
+        fun clean(name: String) = clean(name, front, back)
     }
 
     private fun clean(name: String, front: Map<Char, List<String>>, back: Map<Char, List<String>>): String {
@@ -35,11 +41,11 @@ object ChannelNames {
     /** "US" shouldn't take a bite out of "USA Network". */
     private fun ends(edge: Char, next: Char?) = next == null || !(edge.isLetterOrDigit() && next.isLetterOrDigit())
 
-    /** Prefixes that look like clutter, and how many channels have each. The most common come first. */
-    fun prefixesIn(channels: List<Channel>) = common(channels, PREFIX)
-    fun suffixesIn(channels: List<Channel>) = common(channels, SUFFIX)
+    /** Prefixes that look like clutter, and how many names have each. The most common come first. */
+    fun prefixesIn(names: List<String>) = common(names, PREFIX)
+    fun suffixesIn(names: List<String>) = common(names, SUFFIX)
 
-    private fun common(channels: List<Channel>, look: Regex): List<Pair<String, Int>> =
-        channels.mapNotNull { look.find(it.name)?.groupValues?.get(1)?.trim()?.takeIf { x -> ',' !in x } }
+    private fun common(names: List<String>, look: Regex): List<Pair<String, Int>> =
+        names.mapNotNull { look.find(it)?.groupValues?.get(1)?.trim()?.takeIf { x -> ',' !in x } }
             .groupingBy { it }.eachCount().toList().sortedByDescending { it.second }.take(40)
 }

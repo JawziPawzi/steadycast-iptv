@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.3
+
+- **Tidier group names:** Settings > TV guide > Group prefixes to remove does for groups what 3.2 did for channels, movie and series groups included.
+- **The guide's highlight stays put:** moving up and down keeps to the same time instead of jumping between the first and second program. What's on now always comes first in the row.
+- Holding Left reaches past programs again after you've looked ahead and come back.
+
 ## 3.2
 
 - **The remote now works like TiviMate's**, in the guide and in full screen. If you're used to 3.1, the main changes in full screen are Hold Left (channel list with a small picture), Hold Right (program description), Channel + and − (info about the next or previous channel) and Hold Back (stop). Buttons you changed yourself stay as you set them.

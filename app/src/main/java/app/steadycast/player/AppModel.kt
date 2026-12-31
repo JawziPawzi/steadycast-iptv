@@ -835,6 +835,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Changes when guide data arrives, so rows on screen ask for it again. */
     var guideVersion by mutableIntStateOf(0); private set
 
+    private val groupCleaner by derivedStateOf {
+        settings.run { if (cleanNames && (groupPrefixes.isNotEmpty() || groupSuffixes.isNotEmpty())) ChannelNames.Cleaner(groupPrefixes, groupSuffixes) else null }
+    }
+
+    /** A provider's group as it's shown. Everything that's saved or compared uses the provider's own name. */
+    fun groupName(name: String) = groupCleaner?.clean(name) ?: name
+
     /** The channels with the names the provider gave them. */
     fun originalChannels(): List<Channel> = config.sources.flatMap { bySource[it.id].orEmpty() }
 

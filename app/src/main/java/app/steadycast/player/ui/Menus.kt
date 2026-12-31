@@ -37,7 +37,7 @@ fun AppModel.channelMenu(c: Channel, p: Programme? = null) {
             Option("Shift guide times", shiftText(config.guideShifts[c.key] ?: 0)) { chooseShift(config.guideShifts[c.key] ?: 0) { shiftGuide(c, it) } },
             Option(if (c.key in config.lockedChannels) "Unlock channel" else "Lock channel") { lockChannel(c, c.key !in config.lockedChannels) },
             Option("Hide channel") { hideChannel(c, true); say("${c.name} hidden. Bring it back in Settings, TV guide.") },
-            Option("Hide group", c.category) { setHidden(listOf(group), true); say("Group hidden. Bring it back in Manage groups.") },
+            Option("Hide group", groupName(c.category)) { setHidden(listOf(group), true); say("Group hidden. Bring it back in Manage groups.") },
             Option("Play in another app", "Shares the stream address, including your login") { playOutside(c) },
         ),
     )

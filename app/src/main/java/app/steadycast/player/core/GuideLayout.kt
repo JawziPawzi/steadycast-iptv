@@ -8,6 +8,16 @@ object GuideLayout {
 
     fun windowStart(now: Long, offsetHalfHours: Int) = now - now.mod(HALF_HOUR) + offsetHalfHours * HALF_HOUR
 
+    /**
+     * Like [row], but leaves out what has already ended and starts the row with what's on [now].
+     * So the first block is always the current one, in every row.
+     */
+    fun currentRow(programmes: List<Programme>, start: Long, stop: Long, now: Long): List<GuideCell> {
+        val cells = row(programmes, start, stop)
+        val at = cells.indexOfFirst { now < it.stop }
+        return if (at <= 0) cells else listOf(cells[at].copy(start = start)) + cells.drop(at + 1)
+    }
+
     /** Fills [start, stop) exactly: clips programmes to the window and covers gaps and overlaps. */
     fun row(programmes: List<Programme>, start: Long, stop: Long): List<GuideCell> {
         val out = ArrayList<GuideCell>()

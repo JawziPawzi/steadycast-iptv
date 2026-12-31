@@ -105,6 +105,6 @@ fun AppModel.pickChannel(title: String, done: (Channel) -> Unit) {
         "Favorites" to channels.filter { it.key in config.favorites },
         "Recent" to config.history.mapNotNull { all[it] },
     ) + config.customGroups.map { g -> g.name to g.channels.mapNotNull { all[it] } } +
-        shown.groupBy { Groups.key(it) }.values.map { it[0].category.ifBlank { "Other channels" } to it }
+        shown.groupBy { Groups.key(it) }.values.map { groupName(it[0].category).ifBlank { "Other channels" } to it }
     popup = Popup.Choose(title, lists.filter { it.second.isNotEmpty() }.map { (n, l) -> from(n, l) })
 }

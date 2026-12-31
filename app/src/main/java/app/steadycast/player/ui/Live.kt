@@ -51,7 +51,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -110,7 +113,7 @@ private fun Filters(model: AppModel) {
         item { Chip("Favorites", model.favoritesOnly) { model.show(favorites = true) } }
         item { Chip("Recent", model.recentOnly) { model.show(recent = true) } }
         items(model.config.customGroups) { g -> Chip(g.name, model.customGroup == g.id, { model.customGroupMenu(g) }) { model.show(custom = g.id) } }
-        items(categories) { c -> Chip(c, model.category == c) { model.show(group = c) } }
+        items(categories) { c -> Chip(model.groupName(c), model.category == c) { model.show(group = c) } }
     }
 }
 
@@ -151,6 +154,7 @@ fun Logo(model: AppModel, c: Channel, size: Dp) {
 
 private val NAMES = 280.dp
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun TvLive(model: AppModel) {
     val s = model.settings
@@ -169,7 +173,13 @@ fun TvLive(model: AppModel) {
     // Where the remote is: a channel, and a block in its row.
     var here by remember { mutableStateOf<Channel?>(null) }
     var at by remember { mutableIntStateOf(0) }
-    fun row(c: Channel) = GuideLayout.row(model.epg[c.key].orEmpty(), start, start + window)
+    fun row(c: Channel) = model.epg[c.key].orEmpty().let {
+        if (offset == 0) GuideLayout.currentRow(it, start, start + window, model.now) else GuideLayout.row(it, start, start + window)
+    }
+    // The time the remote is on, so Up and Down stay in one column. Null is the first block, whatever it is.
+    var column by remember { mutableStateOf<Long?>(null) }
+    fun blockAt(blocks: List<GuideCell>) = column?.let { t -> blocks.indexOfFirst { t < it.stop } }?.coerceAtLeast(0) ?: 0
+    fun keepColumn() { column = if (at == 0) null else here?.let { row(it).getOrNull(at) }?.start }
     val cells = here?.let { row(it) }.orEmpty()
     val cell = cells.getOrNull(at)
 
@@ -179,6 +189,7 @@ fun TvLive(model: AppModel) {
     var jumpTo by remember { mutableStateOf<String?>(null) }
     fun goTo(key: String, index: Int) {
         target = key
+        column = null
         placed.value = false
         scope.launch { state.scrollToItem((index - 2).coerceAtLeast(0)) }
     }
@@ -197,7 +208,7 @@ fun TvLive(model: AppModel) {
     val edge = remember { FocusRequester() }
     var toEnd by remember { mutableStateOf(false) }
     var moves by remember { mutableIntStateOf(0) }
-    LaunchedEffect(moves) { if (moves > 0) runCatching { edge.requestFocus() } }
+    LaunchedEffect(moves) { if (moves > 0) { runCatching { edge.requestFocus() }; keepColumn() } }
     LaunchedEffect(cells.size) { if (at > cells.lastIndex && cells.isNotEmpty()) { toEnd = true; runCatching { edge.requestFocus() } } }
     fun shift(by: Int, end: Boolean = false, limit: IntRange = reach) {
         val next = (offset + by).coerceIn(limit)
@@ -225,17 +236,16 @@ fun TvLive(model: AppModel) {
             GuideAction.WATCH -> model.openFromGuide(c, p)
             GuideAction.MENU -> model.channelMenu(c, p)
             GuideAction.GROUPS -> {
-                ahead = at > 0 || offset > 0
-                if (at > 0) focus.moveFocus(FocusDirection.Left) else if (offset != 0) shift(-1) else model.groupsOpen = true
+                if (at > 0) { focus.moveFocus(FocusDirection.Left); keepColumn() } else if (offset != 0) shift(-1) else model.groupsOpen = true
             }
             // Holding Left in the future stops at the present. Holding it again goes on into the past.
             GuideAction.PAST -> {
                 val limit = if (ahead) 0..reach.last else reach
-                if (at > 0) focus.moveFocus(FocusDirection.Left) else if (!byDay) shift(-1, limit = limit) else if (n % 8 == 0) shift(-48, limit = limit)
+                if (at > 0) { focus.moveFocus(FocusDirection.Left); keepColumn() } else if (!byDay) shift(-1, limit = limit) else if (n % 8 == 0) shift(-48, limit = limit)
             }
             GuideAction.LATER, GuideAction.LATER_BY_DAY ->
                 if (a == GuideAction.LATER_BY_DAY && byDay) { if (n % 8 == 0) shift(48) }
-                else if (at < cells.lastIndex) focus.moveFocus(FocusDirection.Right) else shift(1, end = true)
+                else if (at < cells.lastIndex) { focus.moveFocus(FocusDirection.Right); keepColumn() } else shift(1, end = true)
             GuideAction.NOW -> toNow()
             GuideAction.ROW_UP -> focus.moveFocus(FocusDirection.Up)
             GuideAction.ROW_DOWN -> focus.moveFocus(FocusDirection.Down)
@@ -307,6 +317,7 @@ fun TvLive(model: AppModel) {
                     }
                 }.onPreviewKeyEvent { e ->
                     val first = e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0
+                    if (first) ahead = at > 0 || offset > 0
                     val added = s.guideKeys[e.nativeKeyEvent.keyCode]
                     val digit = digitOf(e.key)
                     when {
@@ -319,7 +330,10 @@ fun TvLive(model: AppModel) {
             ) {
                 items(list, key = { it.key }) { c ->
                     LoadEpg(model, c, offset < 0 || offset > 16)
-                    Row(Modifier.fillMaxWidth().height(rowHeight), verticalAlignment = Alignment.CenterVertically) {
+                    val inColumn = remember { FocusRequester() }
+                    // Left alone, Up and Down go to whichever block is closest, which drifts sideways.
+                    val enter: (FocusDirection) -> FocusRequester = { if (it == FocusDirection.Up || it == FocusDirection.Down) inColumn else FocusRequester.Default }
+                    Row(Modifier.focusProperties { this.enter = enter }.focusGroup().fillMaxWidth().height(rowHeight), verticalAlignment = Alignment.CenterVertically) {
                         Row(Modifier.width(NAMES).padding(end = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                             if (s.showNumbers) Label(c.number.toString(), 15 to 16, Modifier.width(46.dp), color = Ink.Muted, lines = 1)
                             Logo(model, c, rowHeight - 14.dp)
@@ -328,11 +342,13 @@ fun TvLive(model: AppModel) {
                             if (c.catchupDays > 0) Glyph(R.drawable.ic_catchup, "Has catch-up", 18.dp)
                         }
                         val blocks = row(c)
+                        val same = blockAt(blocks)
                         blocks.forEachIndexed { i, block ->
                             GuideBlock(
                                 block, c, model,
                                 Modifier.weight((block.stop - block.start).toFloat()).fillMaxHeight().padding(end = 5.dp)
                                     .then(if (c.key == goal && i == 0) Modifier.autoFocus(placed) else Modifier)
+                                    .then(if (i == same) Modifier.focusRequester(inColumn) else Modifier)
                                     .then(if (c.key == here?.key && i == (if (toEnd) blocks.lastIndex else 0)) Modifier.focusRequester(edge) else Modifier),
                             ) { here = c; at = i; target = c.key }
                         }
@@ -363,7 +379,7 @@ fun viewName(model: AppModel) = when {
     model.recentOnly -> "Recent"
     model.favoritesOnly -> "Favorites"
     model.customGroup != null -> model.config.customGroups.firstOrNull { it.id == model.customGroup }?.name.orEmpty()
-    else -> model.category ?: "All channels"
+    else -> model.category?.let { model.groupName(it) } ?: "All channels"
 }
 
 @Composable
@@ -420,7 +436,7 @@ fun GroupColumn(model: AppModel, close: () -> Unit, background: Color = Ink.Bar)
         }
         itemsIndexed(groups, key = { _, g -> g.key }) { n, g ->
             val i = n + mine.size
-            GroupRow(g.name, g.count, at == i + 3, focusAt(i + 3)(), g.key in model.config.lockedGroups, { model.groupMenu(g.key, g.name) }) { show(group = g.name) }
+            GroupRow(model.groupName(g.name), g.count, at == i + 3, focusAt(i + 3)(), g.key in model.config.lockedGroups, { model.groupMenu(g.key, model.groupName(g.name)) }) { show(group = g.name) }
         }
         item { GroupRow("New group", null, false, Modifier) { model.newGroup() } }
         item { GroupRow("Manage groups", null, false, Modifier) { model.groupsOpen = false; model.screen = Screen.GROUPS } }

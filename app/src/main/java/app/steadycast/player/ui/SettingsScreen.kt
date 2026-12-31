@@ -54,6 +54,7 @@ import app.steadycast.player.Updater
 import app.steadycast.player.core.Accent
 import app.steadycast.player.core.ChannelNames
 import app.steadycast.player.core.ClockStyle
+import app.steadycast.player.core.FilmKind
 import app.steadycast.player.core.FirstGroup
 import app.steadycast.player.core.GuideAction
 import app.steadycast.player.core.Picture
@@ -110,9 +111,11 @@ private fun sections(m: AppModel, backup: () -> Unit, restore: () -> Unit): List
             m.toggle("Preview", s.showPreview, "First press previews a channel, second opens it. Turn off to go straight to full screen.") { copy(showPreview = it) },
             m.toggle("Channel numbers", s.showNumbers) { copy(showNumbers = it) },
             m.toggle("Channel logos", s.showLogos) { copy(showLogos = it) },
-            m.toggle("Channel names editor", s.cleanNames, "Takes prefixes and suffixes off channel names, such as US: or FHD.") { copy(cleanNames = it) },
+            m.toggle("Channel names editor", s.cleanNames, "Takes prefixes and suffixes off channel and group names, such as US: or FHD.") { copy(cleanNames = it) },
             Item("Prefixes to remove", listed(s.prefixes)) { m.namesMenu(front = true) },
             Item("Suffixes to remove", listed(s.suffixes)) { m.namesMenu(front = false) },
+            Item("Group prefixes to remove", listed(s.groupPrefixes), "Also for movie and series groups.") { m.namesMenu(front = true, groups = true) },
+            Item("Group suffixes to remove", listed(s.groupSuffixes)) { m.namesMenu(front = false, groups = true) },
             Item("Undo channel moves", if (c.orders.isEmpty()) "None" else "", "Puts channels back in your provider's order. Your own groups keep theirs.") { m.resetOrder(); m.say("Channels are back in your provider's order.") },
             Item("Show hidden channels", "${c.hiddenChannels.size} hidden", "Brings back every channel you've hidden one by one.") { m.showHiddenChannels(); m.say("Hidden channels are back.") },
         )),
@@ -189,25 +192,36 @@ private fun listed(names: List<String>) = when {
 }
 
 /** Offers what's in the channel names already, because typing with a remote is slow. */
-private fun AppModel.namesMenu(front: Boolean, at: Int? = null) {
-    val chosen = if (front) settings.prefixes else settings.suffixes
-    val found = originalChannels().let { if (front) ChannelNames.prefixesIn(it) else ChannelNames.suffixesIn(it) }
-    val word = if (front) "Prefixes" else "Suffixes"
+private fun AppModel.namesMenu(front: Boolean, groups: Boolean = false, at: Int? = null) {
+    val s = settings
+    val chosen = if (groups) (if (front) s.groupPrefixes else s.groupSuffixes) else if (front) s.prefixes else s.suffixes
+    val names = if (groups) (originalChannels().map { it.category } + FilmKind.entries.flatMap { k -> library.items(k).map { it.category } }).distinct() else originalChannels().map { it.name }
+    val found = names.let { if (front) ChannelNames.prefixesIn(it) else ChannelNames.suffixesIn(it) }
+    val word = (if (groups) "Group " else "") + (if (front) "prefixes" else "suffixes")
+    val title = word.replaceFirstChar(Char::uppercase) + " to remove"
+    val thing = if (groups) "group" else "channel"
     fun save(names: List<String>) =
-        change(settings.copy(cleanNames = settings.cleanNames || names.isNotEmpty(), prefixes = if (front) names else settings.prefixes, suffixes = if (front) settings.suffixes else names))
+        change(settings.copy(cleanNames = settings.cleanNames || names.isNotEmpty()).run {
+            when {
+                groups && front -> copy(groupPrefixes = names)
+                groups -> copy(groupSuffixes = names)
+                front -> copy(prefixes = names)
+                else -> copy(suffixes = names)
+            }
+        })
     val rows = found + (chosen - found.map { it.first }.toSet()).map { it to 0 }
     popup = Popup.Choose(
-        "$word to remove",
+        title,
         listOf(Option("Type them in", "Separated by commas") {
-            popup = Popup.Ask("$word to remove", word, chosen.joinToString(", "), "Separate them with commas.") { save(ChannelNames.parse(it)); null }
+            popup = Popup.Ask(title, word.replaceFirstChar(Char::uppercase), chosen.joinToString(", "), "Separate them with commas.") { save(ChannelNames.parse(it)); null }
         }) + rows.mapIndexed { i, (name, count) ->
             val on = name in chosen
-            Option(name, (if (on) "Removed" else "Shown") + if (count > 0) ", on $count ${if (count == 1) "channel" else "channels"}" else "") {
+            Option(name, (if (on) "Removed" else "Shown") + if (count > 0) ", on $count $thing${if (count == 1) "" else "s"}" else "") {
                 save(if (on) chosen - name else chosen + name)
-                namesMenu(front, i + 1)
+                namesMenu(front, groups, i + 1)
             }
         },
-        if (found.isEmpty()) "" else "These are at the ${if (front) "start" else "end"} of your channel names. Choose one to remove or show it.", at,
+        if (found.isEmpty()) "" else "These are at the ${if (front) "start" else "end"} of your $thing names. Choose one to remove or show it.", at,
     )
 }
 

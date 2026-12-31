@@ -97,7 +97,7 @@ fun FilmsScreen(model: AppModel, kind: FilmKind) {
             item { Shelf("Continue watching", view.group == Library.WATCHING) { pick(Library.WATCHING) } }
             item { Shelf("Favorites", view.group == Library.FAVORITES) { pick(Library.FAVORITES) } }
             items(groups, key = { it.groupKey }) { f ->
-                Shelf(f.category, view.group == f.category, f.groupKey in c.lockedGroups, { model.filmGroupMenu(f) }) { open(f) }
+                Shelf(model.groupName(f.category), view.group == f.category, f.groupKey in c.lockedGroups, { model.filmGroupMenu(f) }) { open(f) }
             }
             hiddenShelf(model, kind)
         }
@@ -117,7 +117,7 @@ fun FilmsScreen(model: AppModel, kind: FilmKind) {
             item { Chip("All", view.group == null) { pick(null) } }
             item { Chip("Continue watching", view.group == Library.WATCHING) { pick(Library.WATCHING) } }
             item { Chip("Favorites", view.group == Library.FAVORITES) { pick(Library.FAVORITES) } }
-            items(groups, key = { it.groupKey }) { f -> Chip(f.category, view.group == f.category, { model.filmGroupMenu(f) }) { open(f) } }
+            items(groups, key = { it.groupKey }) { f -> Chip(model.groupName(f.category), view.group == f.category, { model.filmGroupMenu(f) }) { open(f) } }
             hiddenShelf(model, kind)
         }
         Posters(model, kind, list, seen, view)
@@ -216,7 +216,7 @@ fun FilmDetailsScreen(model: AppModel) {
                         Label(f.title, 24 to 36, weight = FontWeight.SemiBold)
                         val facts = listOfNotNull(
                             d?.released?.takeIf { it.length >= 4 }?.take(4), d?.seconds?.takeIf { it > 0 }?.let { length(it) },
-                            f.rating.takeIf { it > 0 }?.let { "Rated %.1f".format(it) }, d?.genre?.ifBlank { null }, f.category.ifBlank { null },
+                            f.rating.takeIf { it > 0 }?.let { "Rated %.1f".format(it) }, d?.genre?.ifBlank { null }, model.groupName(f.category).ifBlank { null },
                         ).distinct()
                         if (facts.isNotEmpty()) Label(facts.joinToString("  ·  "), 14 to 17, color = Ink.Muted)
                         if (tv) Words(d?.plot, d?.cast, d?.director)
@@ -301,7 +301,7 @@ private fun AppModel.filmMenu(f: FilmItem) {
         listOfNotNull(
             Option("Open") { showDetails(f) },
             Option(if (f.key in config.favoriteFilms) "Remove from favorites" else "Add to favorites") { toggleFavorite(f) },
-            if (f.category.isNotBlank()) Option("Group options", f.category) { filmGroupMenu(f) } else null,
+            if (f.category.isNotBlank()) Option("Group options", groupName(f.category)) { filmGroupMenu(f) } else null,
         ),
     )
 }
@@ -309,7 +309,7 @@ private fun AppModel.filmMenu(f: FilmItem) {
 private fun AppModel.filmGroupMenu(f: FilmItem) {
     val locked = f.groupKey in config.lockedGroups
     popup = Popup.Choose(
-        f.category,
+        groupName(f.category),
         listOf(
             Option("Hide group", "Show hidden, at the end of the list, brings it back") { library.views.getValue(f.kind).group = null; setHidden(listOf(f.groupKey), true) },
             Option(if (locked) "Unlock group" else "Lock group", "Keeps everything in it out of sight until you enter your PIN") { lockGroup(f.groupKey, !locked) },
