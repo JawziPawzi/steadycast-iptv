@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: How do I...?
+    url: https://github.com/iveyc905-cmd/steadycast-iptv/blob/main/docs/guide.md
+    about: The guide covers the remote, recording, groups, locks and more.
+  - name: Security problem
+    url: https://github.com/iveyc905-cmd/steadycast-iptv/security/advisories/new
+    about: Report it privately here.

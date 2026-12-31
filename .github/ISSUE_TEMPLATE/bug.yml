@@ -1,0 +1,54 @@
+name: Something isn't working
+description: Report a problem with the app
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public.** Leave out your provider's address, username, password and playlist link, and check screenshots for them.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened, and what did you expect?
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can someone make it happen again?
+      placeholder: |
+        1. Open the guide
+        2. Hold OK on a channel
+        3. ...
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Steadycast version
+      description: In Settings > About
+      placeholder: "3.0"
+    validations: { required: true }
+  - type: input
+    id: device
+    attributes:
+      label: Device and Android or Fire OS version
+      placeholder: Fire TV Stick 4K Max, Fire OS 8
+    validations: { required: true }
+  - type: dropdown
+    id: source
+    attributes:
+      label: What kind of source is it?
+      options: [Xtream login, M3U playlist, Both, It isn't about playback]
+    validations: { required: true }
+  - type: dropdown
+    id: other
+    attributes:
+      label: Does the same channel play in another player?
+      options: ["Yes", "No", I haven't tried, It isn't about playback]
+    validations: { required: true }
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you post
+      options:
+        - label: I've removed logins, server addresses and playlist links from the text and screenshots.
+          required: true

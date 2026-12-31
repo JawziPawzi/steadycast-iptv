@@ -1,0 +1,105 @@
+# Steadycast guide
+
+How each part of the app works. To install it, see the [front page](../README.md#install).
+
+- [Your first few minutes](#your-first-few-minutes)
+- [How failover works](#how-failover-works)
+- [Remote](#remote)
+- [Hiding groups](#hiding-groups)
+- [Groups and order of your own](#groups-and-order-of-your-own)
+- [Channels near a ZIP code](#channels-near-a-zip-code)
+- [Pause and rewind live TV](#pause-and-rewind-live-tv)
+- [Catch-up](#catch-up)
+- [Recording](#recording)
+- [Movies and series](#movies-and-series)
+- [Multiview](#multiview)
+- [Locks](#locks)
+- [Open when the device starts](#open-when-the-device-starts)
+
+## Your first few minutes
+
+1. Choose **Add a server** and enter what your provider gave you: an Xtream address with a username and password, or the address of an M3U playlist.
+2. Add a backup server to the same source if you have one. The app uses it when the first stops working.
+3. Press OK on a channel to preview it, and again for full screen. Hold OK for more options.
+4. Too many channels? Choose **Groups** in the guide and hide the ones you don't watch.
+
+## How failover works
+
+- A **source** is one provider account or playlist. It holds one or more servers, tried from top to bottom.
+- The app switches when a stream errors, closes, or stalls for 15 seconds.
+- A failed server is skipped for 60 seconds and rechecked every minute while the app is open.
+- With **Return to primary** on, a recovered primary is used the next time you change channel. The app won't interrupt what you're watching.
+- Backups with the same login use the same channel ids. Backups with their own login, and M3U backups, are matched by channel name, so names must be the same on both.
+- Movies, episodes and recordings fail over too. A film picks up at the same place on the next server.
+- After repeated failures on every server, it stops and offers **Try again**.
+
+## Remote
+
+| Button | Guide | Full screen (can be changed in Settings, Remote) |
+|---|---|---|
+| OK | Preview, then full screen | Info and controls |
+| Hold OK | Channel options | Menu |
+| Left | Earlier, then the groups panel | Channel list |
+| Right | Later | Last watched channel |
+| Up / Down | Move | Next / previous channel |
+| Hold Up / Down | Scroll | Recent channels / search |
+| Hold Left / Right | Scroll | TV guide / program list |
+| Numbers | | Go to a channel number |
+| Rewind / fast forward | | Skip back or forward |
+| Back | Press twice to exit | Return to the guide |
+
+In a movie, episode or recording, Left and Right skip (hold to go faster) and OK opens the controls.
+
+## Hiding groups
+
+Choose **Groups** in the guide to show or hide a provider's channel groups. Hidden groups disappear from the guide, search and channel up/down. Channels you've marked as favorites stay in Favorites. To keep just a few groups, choose **Hide all**, then turn on the ones you want.
+
+## Groups and order of your own
+
+Hold OK on a channel and choose **Add to a group** to make your own groups. They appear above the provider's. **Move channel** changes its place in a group, in Favorites, or among the provider's channels when **Settings > TV guide > Channel order** is set to Playlist order. **Undo channel moves** in the same place puts the provider's order back.
+
+## Channels near a ZIP code
+
+Type a US ZIP code in **Search** (on a phone, the box above the channel list) to see which of your channels you'd also get there: the stations within about 60 miles, plus the networks most cable systems carry and the area's sports channels. **Save as a group** keeps them in the guide.
+
+- Playlists don't say which station a channel is, so it goes by name: a call sign (`WLS`), a network and city (`ABC 7 Chicago`), or just a network (`Grit`). Channels with vague names are missed.
+- Exact lineups for each cable company aren't public, so the cable list is the same everywhere apart from regional sports.
+- It works offline. Your ZIP code isn't sent anywhere.
+
+The station list comes from [iptv-org/database](https://github.com/iptv-org/database) (public domain), ZIP code locations from the US Census through [us-zips](https://www.npmjs.com/package/us-zips), and city locations from [GeoNames](https://www.geonames.org) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). `tools/make_local_tv.py` rebuilds it.
+
+## Pause and rewind live TV
+
+The channel you're watching is kept on the device, up to 30 minutes by default. That takes roughly 1 to 4 GB an hour while you watch, and the space is freed when you change channel. It uses at most a third of the free space and turns itself off below 600 MB. Change or turn it off in **Settings > Playback**.
+
+It works with MPEG-TS and with HLS that has a single quality. Other streams play as normal but can't be paused for long.
+
+## Catch-up
+
+Works where the provider keeps past programs: Xtream servers that mark a channel as archived, and M3U playlists with `catchup` tags (`default`, `append`, `shift`). Channels that have it show a clock icon. It fails over between servers like live TV does.
+
+## Recording
+
+Hold OK on a channel or program and choose **Record**, or use the controls while watching. Recordings start on time with the app closed, add a little before and after (**Settings > Recording**), and move to the next server if one drops. They can go to a USB drive.
+
+- Each recording uses one of your provider's streams. If your account allows one at a time, you can't watch something else from it meanwhile.
+- The device has to be on or in standby. One that's switched off at the wall records nothing, and the recording is marked as missed.
+- Uninstalling the app deletes its recordings.
+
+## Movies and series
+
+These come from Xtream servers, and from playlist entries whose address is a video file or contains `/movie/` or `/series/`. Playlist episodes need a name like `Show S01E02`.
+
+Hold OK on a group to hide or lock it. Locked groups stay out of the lists and search until you enter your PIN.
+
+## Multiview
+
+Choose **Watch in multiview** on a channel, or **Multiview** in the player's menu. Move the remote to pick which one you hear, and press OK for options. Each channel uses a stream and a video decoder, so some devices can only manage two.
+
+## Locks
+
+Set a PIN in **Settings > Parental controls**, then hold OK on a channel or group to lock it. This keeps children out of channels; it isn't protection against someone with access to the device's files or adb.
+
+## Open when the device starts
+
+Turn it on in **Settings > General**. Android 10 and later also need **Display over other apps** for this, and the app takes you there. On Fire TV, which has no such screen, run `adb shell appops set com.iveyc905.understudy SYSTEM_ALERT_WINDOW allow`.
