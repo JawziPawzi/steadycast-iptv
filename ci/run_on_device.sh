@@ -44,6 +44,7 @@ for _ in $(seq 60); do
   timeout 20 adb shell dumpsys activity activities | grep -i resumedactivity > shots/boot.txt
   if grep -q "$app" shots/boot.txt; then
     cat shots/boot.txt
+    sleep 10 # It has only just opened.
     adb exec-out screencap -p > shots/13-after-restart.png
     exit 0
   fi
