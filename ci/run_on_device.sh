@@ -34,7 +34,9 @@ adb shell input keyevent KEYCODE_HOME
 sleep 3
 adb shell locksettings set-disabled true
 before=$(adb shell cat /proc/sys/kernel/random/boot_id)
-adb reboot
+# Android saves permissions a while after they change, so ask for that now.
+adb shell appops write-settings
+adb shell svc power reboot
 for _ in $(seq 60); do
   sleep 5
   now=$(timeout 10 adb shell cat /proc/sys/kernel/random/boot_id 2>/dev/null)
@@ -46,6 +48,7 @@ for _ in $(seq 60); do
     exit 0
   fi
 done
+adb shell appops get "$app" SYSTEM_ALERT_WINDOW
 echo "The app didn't open after a restart. On screen: $(cat shots/boot.txt)"
 adb logcat -d > shots/logcat-restart.txt
 exit 1
