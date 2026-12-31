@@ -26,7 +26,7 @@ No servers, channels or playlists are included. Use it with sources you have the
 
 Download it from **Releases**. Open the APK on a phone, or run `adb install steadycast-3.0.apk` for a TV.
 
-After that, **Settings > About > Check for updates** in the app downloads and installs new versions. Android asks you to allow installs from Steadycast the first time. This needs the repo to be public.
+After that, **Settings > About > Check for updates** in the app downloads and installs new versions. Android asks you to allow installs from Steadycast the first time.
 
 Every push to `main` also builds one: open **Actions**, pick the latest **Build APK** run, and download `steadycast` under Artifacts. To publish a release, raise `versionName` in `app/build.gradle.kts` and push to `main`.
 

@@ -18,7 +18,7 @@ android {
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionName = "3.0"
         // Where the app looks for updates.
-        buildConfigField("String", "REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "iveyc905-cmd/steadycast"}\"")
+        buildConfigField("String", "REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "iveyc905-cmd/steadycast-iptv"}\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
