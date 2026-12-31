@@ -1,10 +1,10 @@
 # Security
 
-Please report security problems privately: open the [Security tab](https://github.com/iveyc905-cmd/steadycast-iptv/security/advisories/new) and choose **Report a vulnerability**. Don't open a public issue for them.
+Please report security problems privately: open the [Security tab](https://github.com/JawziPawzi/steadycast-iptv/security/advisories/new) and choose **Report a vulnerability**. Don't open a public issue for them.
 
 Say which version you have, what an attacker could do, and how to reproduce it. Never include real provider logins.
 
-Only the [latest version](https://github.com/iveyc905-cmd/steadycast-iptv/releases/latest) gets fixes.
+Only the [latest version](https://github.com/JawziPawzi/steadycast-iptv/releases/latest) gets fixes.
 
 ## Checking a download
 

@@ -1,13 +1,13 @@
 <p align="center"><img src="docs/images/banner.png" alt="Steadycast: live TV that switches servers when one fails" width="100%"></p>
 
 <p align="center">
-  <a href="https://github.com/iveyc905-cmd/steadycast-iptv/releases/latest"><img src="https://img.shields.io/github/v/release/iveyc905-cmd/steadycast-iptv?label=version&color=2a9d8f" alt="Latest version"></a>
-  <a href="https://github.com/iveyc905-cmd/steadycast-iptv/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/iveyc905-cmd/steadycast-iptv/build.yml?branch=main&label=build" alt="Build status"></a>
+  <a href="https://github.com/JawziPawzi/steadycast-iptv/releases/latest"><img src="https://img.shields.io/github/v/release/JawziPawzi/steadycast-iptv?label=version&color=2a9d8f" alt="Latest version"></a>
+  <a href="https://github.com/JawziPawzi/steadycast-iptv/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/JawziPawzi/steadycast-iptv/build.yml?branch=main&label=build" alt="Build status"></a>
   <img src="https://img.shields.io/badge/Android-6.0%2B-3d5a5f" alt="Android 6.0 or later">
 </p>
 
-<h3 align="center"><a href="https://github.com/iveyc905-cmd/steadycast-iptv/releases/latest/download/steadycast.apk">Download the APK</a></h3>
-<p align="center"><a href="#install">How to install it</a> · <a href="docs/guide.md">Guide</a> · <a href="CHANGELOG.md">What's new</a> · <a href="https://github.com/iveyc905-cmd/steadycast-iptv/issues/new/choose">Report a problem</a></p>
+<h3 align="center"><a href="https://github.com/JawziPawzi/steadycast-iptv/releases/latest/download/steadycast.apk">Download the APK</a></h3>
+<p align="center"><a href="#install">How to install it</a> · <a href="docs/guide.md">Guide</a> · <a href="CHANGELOG.md">What's new</a> · <a href="https://github.com/JawziPawzi/steadycast-iptv/issues/new/choose">Report a problem</a></p>
 
 Steadycast is a free IPTV player for Android phones, Android TV, Google TV and Fire TV. Add your own Xtream login or M3U playlist, and as many backup servers as you like. When a stream fails or freezes, it moves to the next server by itself.
 
@@ -51,7 +51,7 @@ Steadycast isn't in an app store, so Android asks you to allow the install once.
 
 **Phone or tablet**
 
-1. On the phone, open [the download](https://github.com/iveyc905-cmd/steadycast-iptv/releases/latest/download/steadycast.apk).
+1. On the phone, open [the download](https://github.com/JawziPawzi/steadycast-iptv/releases/latest/download/steadycast.apk).
 2. Open the file. If Android asks, allow installs from your browser, then go back and choose **Install**.
 
 **Android TV, Google TV or Fire TV**
@@ -61,7 +61,7 @@ Steadycast isn't in an app store, so Android asks you to allow the install once.
 3. In Downloader, enter this address, then choose **Install**:
 
    ```
-   github.com/iveyc905-cmd/steadycast-iptv/releases/latest/download/steadycast.apk
+   github.com/JawziPawzi/steadycast-iptv/releases/latest/download/steadycast.apk
    ```
 
 Newer Fire TV sticks that run **Vega OS** instead of Fire OS can't install Android apps, so Steadycast doesn't work on them. **Settings > My Fire TV > About** shows which one you have.
@@ -74,7 +74,7 @@ Newer Fire TV sticks that run **Vega OS** instead of Fire OS can't install Andro
 
 **Where do I get channels?** From your own provider or playlist. Steadycast can't supply or suggest one.
 
-**A channel won't play.** Try it with the same login in another player. If it fails there too, the problem is with the provider. If it only fails here, [report it](https://github.com/iveyc905-cmd/steadycast-iptv/issues/new?template=bug.yml).
+**A channel won't play.** Try it with the same login in another player. If it fails there too, the problem is with the provider. If it only fails here, [report it](https://github.com/JawziPawzi/steadycast-iptv/issues/new?template=bug.yml).
 
 **Can I watch one channel and record another?** Yes, if your provider allows two streams at once.
 
@@ -94,7 +94,7 @@ Steadycast is written in Kotlin with Jetpack Compose and Media3. [Building it](d
 
 ## License
 
-Copyright © 2026 iveyc905-cmd. All rights reserved. You're welcome to install and use the app and read its code. Reusing the code or publishing your own version needs permission first. The parts listed under Credits keep their own licenses.
+Copyright © 2026 JawziPawzi. All rights reserved. You're welcome to install and use the app and read its code. Reusing the code or publishing your own version needs permission first. The parts listed under Credits keep their own licenses.
 
 ## Credits
 

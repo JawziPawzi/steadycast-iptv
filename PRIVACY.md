@@ -33,4 +33,4 @@ A backup file you make in Settings is encrypted with the password you choose.
 
 ## Questions
 
-[Open an issue](https://github.com/iveyc905-cmd/steadycast-iptv/issues/new/choose). Issues are public, so leave out logins and server addresses.
+[Open an issue](https://github.com/JawziPawzi/steadycast-iptv/issues/new/choose). Issues are public, so leave out logins and server addresses.

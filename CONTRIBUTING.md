@@ -1,6 +1,6 @@
 # Contributing
 
-Bug reports and ideas are welcome. Use the [issue forms](https://github.com/iveyc905-cmd/steadycast-iptv/issues/new/choose), and search the open issues first.
+Bug reports and ideas are welcome. Use the [issue forms](https://github.com/JawziPawzi/steadycast-iptv/issues/new/choose), and search the open issues first.
 
 **Never post your provider's address, username, password or playlist link.** Issues are public, and a playlist link usually contains your login. Check screenshots too.
 
