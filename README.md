@@ -38,9 +38,9 @@ Steadycast is a free IPTV player for Android phones, Android TV, Google TV and F
 </p>
 <p align="center">
   <img src="docs/images/phone-live.png" width="24%" alt="Live channels on a phone">
-  <img src="docs/images/phone-zip.png" width="24%" alt="Channels near a ZIP code on a phone">
-  <img src="docs/images/phone-movie.png" width="24%" alt="A movie on a phone">
-  <img src="docs/images/phone-settings.png" width="24%" alt="Settings on a phone">
+  <img src="docs/images/phone-movies.png" width="24%" alt="Movies on a phone">
+  <img src="docs/images/phone-series.png" width="24%" alt="A series with its episodes on a phone">
+  <img src="docs/images/phone-recordings.png" width="24%" alt="Recordings on a phone">
 </p>
 
 The channels, programs and movies shown are made up.
