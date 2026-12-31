@@ -67,6 +67,7 @@ fun FullPlayer(model: AppModel) {
     var panel by remember { mutableStateOf(Panel.BANNER) }
     var pokes by remember { mutableIntStateOf(0) }
     var digits by remember { mutableStateOf("") }
+    var backDown by remember { mutableStateOf(false) }
     val press = remember { Press() }
     val focus = remember { FocusRequester() }
     val lists = panel == Panel.CHANNELS || panel == Panel.HISTORY
@@ -130,6 +131,14 @@ fun FullPlayer(model: AppModel) {
 
     Box(
         Modifier.fillMaxSize()
+            // Left alone, the first Back only moves focus from the panel to the video and the panel stays.
+            .onPreviewKeyEvent { e ->
+                val open = panel != Panel.NONE && panel != Panel.BANNER
+                if (e.key != Key.Back || !(open || backDown)) return@onPreviewKeyEvent false
+                if (e.type == KeyEventType.KeyDown) backDown = true
+                else if (backDown) { backDown = false; panel = Panel.NONE }
+                true
+            }
             .focusRequester(focus)
             .onKeyEvent { e ->
                 if (controller.error != null || (panel != Panel.NONE && panel != Panel.BANNER)) return@onKeyEvent false
