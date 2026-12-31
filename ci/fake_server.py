@@ -1,4 +1,4 @@
-"""Pretend Xtream servers for the emulator test. Usage: fake_server.py VIDEO.ts
+"""Pretend Xtream servers for the emulator test. Usage: fake_server.py VIDEO.ts FILM.mp4
 
 Port 9001 answers the API but every stream fails. Port 9002 works. Nothing listens on 9000.
 """
@@ -7,6 +7,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 VIDEO = open(sys.argv[1], "rb").read()
+VIDEO_SECONDS = 240
+FILM = open(sys.argv[2], "rb").read()
+FILMS = ["The Long Platform (2021)", "Coastline by Rail", "Winter Cup", "A Quiet Harbor", "Bread School: The Movie", "Second Stage"]
 NAMES = ["Northline News", "Harbor 5", "Field Sports", "Kitchen Table", "Late Reel", "Little Orchard", "Second Stage", "Open Road"]
 SHOWS = ["Evening Report", "Coastline by Rail", "Winter Cup", "Bread School", "The Long Platform", "Moss and Pip"]
 
@@ -25,13 +28,39 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "video/mp2t")
             self.end_headers()
+            # A few seconds at once, then at the speed it plays, like a real live channel.
+            rate = len(VIDEO) // VIDEO_SECONDS
+            sent, began = 0, time.time()
             try:
-                self.wfile.write(VIDEO)
-                time.sleep(60)
+                while sent < len(VIDEO):
+                    due = min(len(VIDEO), int((time.time() - began + 5) * rate))
+                    self.wfile.write(VIDEO[sent:due])
+                    sent = due
+                    time.sleep(0.25)
             except OSError:
                 pass
             return
+        if url.path.startswith(("/movie/", "/series/")) and self.server.server_port == 9002:
+            return self.film()
         self.send_error(404)
+
+    def film(self):
+        start, stop = 0, len(FILM) - 1
+        ranged = self.headers.get("Range", "")
+        if ranged.startswith("bytes="):
+            a, b = ranged[6:].split("-")
+            start, stop = int(a), int(b) if b else stop
+        self.send_response(206 if ranged else 200)
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(stop - start + 1))
+        if ranged:
+            self.send_header("Content-Range", f"bytes {start}-{stop}/{len(FILM)}")
+        self.end_headers()
+        try:
+            self.wfile.write(FILM[start:stop + 1])
+        except OSError:
+            pass
 
     def api(self, q):
         action = q.get("action")
@@ -49,7 +78,20 @@ class Handler(BaseHTTPRequestHandler):
                             "start_timestamp": str(start), "stop_timestamp": str(start + length)})
                 start += length
             return {"epg_listings": out}
-        return {"user_info": {"auth": 1, "status": "Active", "active_cons": "0", "max_connections": "2", "allowed_output_formats": ["ts"]}, "server_info": {"timezone": "America/Chicago"}}
+        if action == "get_vod_categories":
+            return [{"category_id": "1", "category_name": "Drama"}, {"category_id": "2", "category_name": "Documentary"}]
+        if action == "get_vod_streams":
+            return [{"num": i + 1, "name": n, "stream_id": 500 + i, "stream_icon": "", "rating": str(5 + i / 2), "added": str(1700000000 + i), "category_id": "1" if i % 2 == 0 else "2", "container_extension": "mp4"} for i, n in enumerate(FILMS)]
+        if action == "get_vod_info":
+            return {"info": {"plot": "A made-up film for testing. The last train is late, and nobody at the station agrees why.", "cast": "Nobody Real, Somebody Else", "director": "A. Tester", "genre": "Drama", "releasedate": "2021-03-04", "duration_secs": 60, "backdrop_path": []},
+                    "movie_data": {"stream_id": q["vod_id"], "container_extension": "mp4"}}
+        if action == "get_series_categories":
+            return [{"category_id": "1", "category_name": "Drama"}]
+        if action == "get_series":
+            return [{"name": "Harbor Lights", "series_id": 700, "cover": "", "category_id": "1", "rating": "8"}]
+        if action == "get_series_info":
+            return {"info": {"plot": "Boats, mostly."}, "episodes": {str(n): [{"id": str(800 + n * 10 + e), "episode_num": e, "title": f"Harbor Lights - S0{n}E0{e} - Part {e}", "container_extension": "mp4", "season": n, "info": {"plot": "Someone finds a boat.", "duration_secs": 60}} for e in (1, 2)] for n in (1, 2)}}
+        return {"user_info": {"auth": 1, "status": "Active", "active_cons": "0", "max_connections": "4", "allowed_output_formats": ["ts"]}, "server_info": {"timezone": "America/Chicago"}}
 
     def reply(self, data):
         body = json.dumps(data).encode()

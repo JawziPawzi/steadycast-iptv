@@ -21,12 +21,14 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,6 +52,7 @@ import com.iveyc905.understudy.Popup
 import com.iveyc905.understudy.Screen
 import com.iveyc905.understudy.core.Archive
 import com.iveyc905.understudy.core.Channel
+import com.iveyc905.understudy.core.Film
 import com.iveyc905.understudy.core.FrameRate
 import com.iveyc905.understudy.core.GuideLayout
 import com.iveyc905.understudy.core.PlayerAction
@@ -72,7 +75,8 @@ fun FullPlayer(model: AppModel) {
     val focus = remember { FocusRequester() }
     val lists = panel == Panel.CHANNELS || panel == Panel.HISTORY
 
-    LaunchedEffect(controller.channel?.key, controller.archive) { if (!lists) { panel = if (panel == Panel.CONTROLS) panel else Panel.BANNER; pokes++ } }
+    val film = controller.film
+    LaunchedEffect(controller.channel?.key, controller.archive, film?.key) { if (!lists) { panel = if (panel == Panel.CONTROLS) panel else Panel.BANNER; pokes++ } }
     LaunchedEffect(panel, pokes, model.popup) {
         if (panel == Panel.NONE || model.popup != null) return@LaunchedEffect
         if (panel != Panel.BANNER && s.panelSeconds == 0) return@LaunchedEffect
@@ -100,11 +104,17 @@ fun FullPlayer(model: AppModel) {
     if (!tv && !model.inPip) Immersive()
     MatchFrameRate(model)
 
+    fun skip(seconds: Int) {
+        if (!controller.skip(seconds)) model.say("This stream can't be rewound.")
+        if (panel == Panel.NONE) panel = Panel.BANNER
+        pokes++
+    }
+
     fun run(a: PlayerAction) {
         when (a) {
             PlayerAction.NONE -> Unit
             PlayerAction.INFO -> { panel = Panel.CONTROLS; pokes++ }
-            PlayerAction.MENU -> model.playerMenu(activity?.pictureInPicture())
+            PlayerAction.MENU -> if (controller.film != null) model.filmPlayerMenu(activity?.pictureInPicture()) else model.playerMenu(activity?.pictureInPicture())
             PlayerAction.CHANNELS -> panel = Panel.CHANNELS
             PlayerAction.HISTORY -> panel = Panel.HISTORY
             PlayerAction.GUIDE -> model.screen = Screen.LIVE
@@ -120,13 +130,22 @@ fun FullPlayer(model: AppModel) {
             PlayerAction.PICTURE -> model.nextPicture()
             PlayerAction.AUDIO -> model.audioMenu()
             PlayerAction.SUBTITLES -> model.subtitleMenu()
+            PlayerAction.REWIND -> skip(-model.settings.skipSeconds)
+            PlayerAction.FORWARD -> skip(model.settings.skipSeconds)
+            PlayerAction.RECORD -> controller.channel?.let { c -> model.recordMenu(c, model.epg[c.key]?.let { GuideLayout.current(it, model.now) }) }
+            PlayerAction.MULTIVIEW -> model.openMultiview()
             PlayerAction.PAUSE -> { controller.togglePlay(); panel = Panel.BANNER; pokes++ }
         }
     }
 
-    fun skip(seconds: Int) {
-        if (!controller.skip(seconds)) model.say("This stream can't be rewound.")
-        pokes++
+    /** With a film there are no channels to change, so the arrows skip and everything else opens the controls. */
+    fun filmKey(e: KeyEvent): Boolean {
+        val way = when (e.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0 }
+        if (way == 0) return press.handle(e) { run(if (it == RemoteButton.HOLD_OK || it == RemoteButton.MENU) PlayerAction.MENU else PlayerAction.INFO) }
+        val n = e.nativeKeyEvent.repeatCount
+        // Holding skips again and again, in bigger steps the longer it's held.
+        if (e.type == KeyEventType.KeyDown && n % 4 == 0) skip(way * s.skipSeconds * (if (n > 40) 10 else if (n > 16) 4 else 1))
+        return true
     }
 
     Box(
@@ -145,12 +164,14 @@ fun FullPlayer(model: AppModel) {
                 val down = e.type == KeyEventType.KeyDown
                 val digit = digitOf(e.key)
                 when {
-                    digit != null -> { if (down && digits.length < 5) digits += digit; true }
+                    digit != null && film == null -> { if (down && digits.length < 5) digits += digit; true }
+                    film != null && (e.key == Key.ChannelUp || e.key == Key.ChannelDown) -> true
                     e.key == Key.ChannelUp -> { if (down) model.zap(1); true }
                     e.key == Key.ChannelDown -> { if (down) model.zap(-1); true }
                     e.key == Key.MediaPlayPause || e.key == Key.MediaPlay || e.key == Key.MediaPause -> { if (down) run(PlayerAction.PAUSE); true }
                     e.key == Key.MediaRewind -> { if (down) skip(-s.skipSeconds); true }
                     e.key == Key.MediaFastForward -> { if (down) skip(s.skipSeconds); true }
+                    film != null -> filmKey(e)
                     else -> press.handle(e) { run(s.action(it)) }
                 }
             }
@@ -170,7 +191,12 @@ fun FullPlayer(model: AppModel) {
         val keepOpen = Modifier.onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) pokes++; false }
         when (panel) {
             Panel.NONE -> Unit
-            Panel.BANNER, Panel.CONTROLS -> controller.channel?.let { c ->
+            Panel.BANNER, Panel.CONTROLS -> if (film != null) {
+                Column(Modifier.align(Alignment.BottomStart).then(keepOpen).fillMaxWidth().background(shade).padding(horizontal = if (tv) 48.dp else 28.dp, vertical = 22.dp), Arrangement.spacedBy(16.dp)) {
+                    FilmBanner(model, film) { pokes++ }
+                    if (panel == Panel.CONTROLS) FilmControls(model, ::skip) { run(it) }
+                }
+            } else controller.channel?.let { c ->
                 Column(Modifier.align(Alignment.BottomStart).then(keepOpen).fillMaxWidth().background(shade).padding(horizontal = if (tv) 48.dp else 28.dp, vertical = 22.dp), Arrangement.spacedBy(16.dp)) {
                     Banner(model, c)
                     if (panel == Panel.CONTROLS) Controls(model, c, activity, ::skip) { run(it) }
@@ -200,6 +226,8 @@ private fun Banner(model: AppModel, c: Channel) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(5.dp)) {
             Label(if (model.settings.showNumbers) "${c.number}  ${c.name}" else c.name, 15 to 19, color = Ink.Muted, lines = 1)
             Label(if (span != null) controller.archiveTitle else now?.title ?: "No guide for this channel", 20 to 28, weight = FontWeight.SemiBold, lines = 1)
+            val behind by produceState(0L, controller) { while (true) { value = controller.behind(); delay(1_000) } }
+            if (behind > LATE) Label("${time(behind)} behind live", 14 to 17, color = Ink.Focus)
             if (span != null) Label("Catch-up from ${clock(span.start)}", 14 to 17, color = Ink.Muted)
             else if (now != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -216,33 +244,84 @@ private fun Banner(model: AppModel, c: Channel) {
     }
 }
 
+/** Being a few seconds behind is normal for a stream. */
+private const val LATE = 15_000L
+
+@Composable
+private fun FilmBanner(model: AppModel, film: Film, touched: () -> Unit) {
+    val controller = model.player
+    val (at, length) = produceState(0L to 0L, film.key) { while (true) { value = controller.filmProgress(); delay(500) } }.value
+    var dragged by remember(film.key) { mutableStateOf<Float?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (film.subtitle.isNotBlank()) Label(film.subtitle, 15 to 19, color = Ink.Muted, lines = 1)
+        Label(film.title, 20 to 28, weight = FontWeight.SemiBold, lines = 1)
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            val part = if (length > 0) (at.toFloat() / length).coerceIn(0f, 1f) else 0f
+            Label(time(dragged?.let { (it * length).toLong() } ?: at), 14 to 17, color = Ink.Muted)
+            if (LocalIsTv.current) Box(Modifier.weight(1f).height(5.dp).background(Ink.Raised, RoundedCornerShape(3.dp))) {
+                Box(Modifier.fillMaxWidth(part).height(5.dp).background(Ink.Focus, RoundedCornerShape(3.dp)))
+            } else Slider(
+                dragged ?: part, { dragged = it; touched() }, Modifier.weight(1f), enabled = length > 0,
+                onValueChangeFinished = { dragged?.let { controller.seekFilm((it * length).toLong()) }; dragged = null },
+            )
+            if (length > 0) Label(time(length), 14 to 17, color = Ink.Muted)
+        }
+    }
+}
+
+@Composable
+private fun FilmControls(model: AppModel, skip: (Int) -> Unit, run: (PlayerAction) -> Unit) {
+    val controller = model.player
+    val step = model.settings.skipSeconds
+    val next = model.nextEpisode()
+    ButtonRow(
+        listOfNotNull<Pair<String, () -> Unit>>(
+            (if (controller.wanted) "Pause" else "Play") to { controller.togglePlay() },
+            "Back $step s" to { skip(-step) },
+            "Forward $step s" to { skip(step) },
+            if (next != null) "Next episode" to { model.play(next, 0) } else null,
+            "Audio" to { run(PlayerAction.AUDIO) },
+            "Subtitles" to { run(PlayerAction.SUBTITLES) },
+            "Picture" to { run(PlayerAction.PICTURE) },
+            "Menu" to { run(PlayerAction.MENU) },
+            if (!LocalIsTv.current) "Close" to { model.leavePlayer() } else null,
+        ),
+    )
+}
+
+@Composable
+private fun ButtonRow(buttons: List<Pair<String, () -> Unit>>) = LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    itemsIndexed(buttons) { i, (name, click) ->
+        Tap(click, Modifier.height(48.dp).then(if (i == 0) Modifier.autoFocus() else Modifier), Ink.Raised) {
+            Label(name, 15 to 18, Modifier.padding(horizontal = 18.dp), FontWeight.SemiBold, lines = 1)
+        }
+    }
+}
+
 @Composable
 private fun Controls(model: AppModel, c: Channel, activity: MainActivity?, skip: (Int) -> Unit, run: (PlayerAction) -> Unit) {
     val controller = model.player
     val now = model.epg[c.key]?.let { GuideLayout.current(it, model.now) }
     val past = controller.archive != null
     val step = model.settings.skipSeconds
+    val late by produceState(false, controller) { while (true) { value = controller.behind() > LATE; delay(1_000) } }
     val buttons = listOfNotNull<Pair<String, () -> Unit>>(
-        (if (controller.playing) "Pause" else "Play") to { controller.togglePlay() },
-        if (past) "Back $step s" to { skip(-step) } else null,
-        if (past) "Forward $step s" to { skip(step) } else null,
-        if (past) "Go to live" to { controller.goLive() } else null,
+        (if (controller.wanted) "Pause" else "Play") to { controller.togglePlay() },
+        if (past || controller.canRewind) "Back $step s" to { skip(-step) } else null,
+        if (past || late) "Forward $step s" to { skip(step) } else null,
+        if (past || late) "Go to live" to { controller.goLive() } else null,
         if (!past && now != null && Archive.available(c, now, model.now)) "From the start" to { model.playProgramme(c, now) } else null,
+        (if (model.recordingOn(c) != null) "Stop recording" else "Record") to { run(PlayerAction.RECORD) },
         "Channels" to { run(PlayerAction.CHANNELS) },
         "Programs" to { run(PlayerAction.PROGRAMS) },
         "Audio" to { run(PlayerAction.AUDIO) },
         "Subtitles" to { run(PlayerAction.SUBTITLES) },
         "Picture" to { run(PlayerAction.PICTURE) },
+        "Multiview" to { run(PlayerAction.MULTIVIEW) },
         "Menu" to { run(PlayerAction.MENU) },
         if (!LocalIsTv.current) "Close" to { model.screen = Screen.LIVE } else null,
     )
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        itemsIndexed(buttons) { i, (name, click) ->
-            Tap(click, Modifier.height(48.dp).then(if (i == 0) Modifier.autoFocus() else Modifier), Ink.Raised) {
-                Label(name, 15 to 18, Modifier.padding(horizontal = 18.dp), FontWeight.SemiBold, lines = 1)
-            }
-        }
-    }
+    ButtonRow(buttons)
 }
 
 @Composable

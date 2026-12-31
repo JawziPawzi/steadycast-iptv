@@ -17,6 +17,10 @@ class SourceSession(
     private val catalogs = ConcurrentHashMap<String, List<Channel>>()
     @Volatile private var catalogOwner: Endpoint? = null
     @Volatile private var playlistEpg = ""
+    private val playlists = ConcurrentHashMap<String, Playlist>()
+    private val films = ConcurrentHashMap<Pair<String, FilmKind>, List<FilmItem>>()
+    private val filmOwners = ConcurrentHashMap<FilmKind, Endpoint>()
+    private val details = ConcurrentHashMap<Pair<String, String>, FilmDetails>()
     private val zones = ConcurrentHashMap<String, String>()
     @Volatile private var xmltv: Map<String, List<Programme>>? = null
 
@@ -61,11 +65,13 @@ class SourceSession(
      * The next address to play [channel] from, skipping ids in [tried]; adds each one it looks at.
      * With [span], plays that stretch of the past instead of live.
      */
-    fun nextTarget(channel: Channel, tried: MutableSet<String>, span: Span? = null): PlayTarget? {
+    fun nextTarget(channel: Channel, tried: MutableSet<String>, span: Span? = null): PlayTarget? = pick(tried) { e -> streamUrl(channel, e, span) }
+
+    private fun pick(tried: MutableSet<String>, address: (Endpoint) -> String?): PlayTarget? {
         for (e in pool.candidates()) {
             if (!tried.add(e.id)) continue
             try {
-                val url = streamUrl(channel, e, span)
+                val url = address(e)
                 if (url != null) return PlayTarget(e, url)
             } catch (x: LoginRejectedException) {
                 pool.markRejected(e.id)
@@ -74,6 +80,47 @@ class SourceSession(
             }
         }
         return null
+    }
+
+    // Movies and series
+
+    fun films(kind: FilmKind, refresh: Boolean = false): List<FilmItem> = withFailover { e ->
+        filmList(e, kind, refresh).also { filmOwners[kind] = e }
+    }
+
+    fun details(item: FilmItem): FilmDetails = withFailover { e -> detailsOn(item, e) ?: FilmDetails() }
+
+    /** Like [nextTarget], for a movie or episode. */
+    fun nextTarget(film: Film, tried: MutableSet<String>): PlayTarget? = pick(tried) { e -> filmUrl(film, e) }
+
+    private fun filmUrl(film: Film, e: Endpoint): String? {
+        val item = film.item ?: return null
+        val same = sameAccount(filmOwners[item.kind], e)
+        val here = if (same) item else filmList(e, item.kind).firstOrNull { it.key == item.key } ?: return null
+        val wanted = film.episode
+        // Another account numbers its episodes differently, so look this one up there.
+        val episode = if (wanted == null || same) wanted else detailsOn(item, e)?.episodes?.firstOrNull { it.season == wanted.season && it.number == wanted.number } ?: return null
+        if (source.kind == SourceKind.M3U) return (episode?.directUrl ?: here.directUrl).ifBlank { null }
+        return xtream.filmUrl(e.url, source.userFor(e), source.passFor(e), item.kind, episode?.id ?: here.id, episode?.container ?: here.container)
+    }
+
+    private fun detailsOn(item: FilmItem, e: Endpoint): FilmDetails? {
+        details[e.id to item.key]?.let { return it }
+        val found = if (source.kind == SourceKind.M3U) {
+            FilmDetails(episodes = playlist(e).episodes[item.key].orEmpty().sortedWith(compareBy({ it.season }, { it.number })))
+        } else {
+            val id = if (sameAccount(filmOwners[item.kind], e)) item.id else filmList(e, item.kind).firstOrNull { it.key == item.key }?.id ?: return null
+            if (item.kind == FilmKind.MOVIE) xtream.movieDetails(e.url, source.userFor(e), source.passFor(e), id)
+            else xtream.seriesDetails(e.url, source.userFor(e), source.passFor(e), id)
+        }
+        details[e.id to item.key] = found
+        return found
+    }
+
+    private fun filmList(e: Endpoint, kind: FilmKind, refresh: Boolean = false): List<FilmItem> {
+        if (source.kind == SourceKind.M3U) return playlist(e).let { if (kind == FilmKind.MOVIE) it.movies else it.series }
+        if (refresh) details.clear() else films[e.id to kind]?.let { return it }
+        return xtream.films(e.url, source.userFor(e), source.passFor(e), source.id, kind).also { films[e.id to kind] = it }
     }
 
     fun programmes(channel: Channel): List<Programme> {
@@ -131,10 +178,15 @@ class SourceSession(
 
     /** Addresses with the same login share channel ids. Others are matched by channel name. */
     private fun idOn(channel: Channel, e: Endpoint): String? {
-        val owner = catalogOwner
-        val sameAccount = if (owner == null) !e.hasOwnLogin else owner.id == e.id ||
-            (source.userFor(owner) == source.userFor(e) && source.passFor(owner) == source.passFor(e))
-        return if (sameAccount) channel.streamId else match(channel, e)?.streamId
+        return if (sameAccount(catalogOwner, e)) channel.streamId else match(channel, e)?.streamId
+    }
+
+    /** Whether [e] uses the login that [owner]'s list came from. Playlists have no login, so each stands alone. */
+    private fun sameAccount(owner: Endpoint?, e: Endpoint) = when {
+        owner?.id == e.id -> true
+        source.kind == SourceKind.M3U -> false
+        owner == null -> !e.hasOwnLogin
+        else -> source.userFor(owner) == source.userFor(e) && source.passFor(owner) == source.passFor(e)
     }
 
     private fun match(channel: Channel, e: Endpoint) = catalog(e).firstOrNull { it.key == channel.key }
@@ -144,12 +196,18 @@ class SourceSession(
         val list = if (source.kind == SourceKind.XTREAM) {
             xtream.liveChannels(e.url, source.userFor(e), source.passFor(e), source.id)
         } else {
-            val p = fetcher.open(e.url).use { M3uParser.parse(it, source.id) }
-            if (p.epgUrl.isNotBlank()) playlistEpg = p.epgUrl
-            p.channels
+            playlist(e, refresh).channels
         }
         catalogs[e.id] = list
         return list
+    }
+
+    private fun playlist(e: Endpoint, refresh: Boolean = false): Playlist {
+        if (!refresh) playlists[e.id]?.let { return it }
+        val p = fetcher.open(e.url).use { M3uParser.parse(it, source.id) }
+        if (p.epgUrl.isNotBlank()) playlistEpg = p.epgUrl
+        playlists[e.id] = p
+        return p
     }
 
     private fun <T> withFailover(block: (Endpoint) -> T): T {

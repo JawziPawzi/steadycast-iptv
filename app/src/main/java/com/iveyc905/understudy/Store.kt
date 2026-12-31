@@ -5,6 +5,8 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import com.google.gson.Gson
+import com.iveyc905.understudy.core.CustomGroup
+import com.iveyc905.understudy.core.Progress
 import com.iveyc905.understudy.core.Reminder
 import com.iveyc905.understudy.core.Settings
 import com.iveyc905.understudy.core.Source
@@ -29,8 +31,15 @@ data class AppConfig(
     val history: List<String> = emptyList(),
     val reminders: List<Reminder> = emptyList(),
     val pin: String = "",
+    val customGroups: List<CustomGroup> = emptyList(),
+    /** Channel orders people chose, by group key, or [FAVORITES]. */
+    val orders: Map<String, List<String>> = emptyMap(),
+    val favoriteFilms: Set<String> = emptySet(),
+    val progress: Map<String, Progress> = emptyMap(),
     val settings: Settings = Settings(),
-)
+) {
+    companion object { const val FAVORITES = "favorites" }
+}
 
 /** Settings on this device only, encrypted with a key held by the Android Keystore. */
 class Store(context: Context) {

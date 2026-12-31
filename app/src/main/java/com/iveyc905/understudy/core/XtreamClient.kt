@@ -38,21 +38,7 @@ class XtreamClient(private val fetcher: Fetcher) {
     }
 
     fun liveChannels(base: String, user: String, pass: String, sourceId: String): List<Channel> {
-        val categories = HashMap<String, String>()
-        read(api(base, user, pass, "get_live_categories")) { r ->
-            r.arr {
-                var id = ""
-                var name = ""
-                r.obj { f ->
-                    when (f) {
-                        "category_id" -> id = r.text().orEmpty()
-                        "category_name" -> name = r.text().orEmpty()
-                        else -> r.skipValue()
-                    }
-                }
-                categories[id] = name
-            }
-        }
+        val categories = categories(base, user, pass, "get_live_categories")
         val out = ArrayList<Channel>()
         read(api(base, user, pass, "get_live_streams")) { r ->
             r.arr {
@@ -88,6 +74,130 @@ class XtreamClient(private val fetcher: Fetcher) {
         }
         return assignKeys(out)
     }
+
+    private fun categories(base: String, user: String, pass: String, action: String): Map<String, String> {
+        val out = HashMap<String, String>()
+        read(api(base, user, pass, action)) { r ->
+            r.arrOrSkip {
+                var id = ""
+                var name = ""
+                r.objOrSkip { f ->
+                    when (f) {
+                        "category_id" -> id = r.text().orEmpty()
+                        "category_name" -> name = r.text().orEmpty()
+                        else -> r.skipValue()
+                    }
+                }
+                out[id] = name
+            }
+        }
+        return out
+    }
+
+    /** Every movie or series. Empty when the provider has none. */
+    fun films(base: String, user: String, pass: String, sourceId: String, kind: FilmKind): List<FilmItem> {
+        val movie = kind == FilmKind.MOVIE
+        val categories = categories(base, user, pass, if (movie) "get_vod_categories" else "get_series_categories")
+        val out = ArrayList<FilmItem>()
+        read(api(base, user, pass, if (movie) "get_vod_streams" else "get_series")) { r ->
+            r.arrOrSkip {
+                var f = FilmItem(sourceId = sourceId, kind = kind)
+                r.objOrSkip { name ->
+                    when (name) {
+                        "name" -> f = f.copy(title = r.text().orEmpty().trim())
+                        "stream_id", "series_id" -> f = f.copy(id = r.text().orEmpty())
+                        "stream_icon", "cover" -> f = f.copy(poster = r.text().orEmpty())
+                        "category_id" -> f = f.copy(category = categories[r.text().orEmpty()].orEmpty())
+                        "rating" -> f = f.copy(rating = r.text()?.toFloatOrNull()?.takeIf { it.isFinite() } ?: 0f)
+                        "added", "last_modified" -> f = f.copy(added = (r.text()?.toLongOrNull() ?: 0) * 1000)
+                        "container_extension" -> f = f.copy(container = r.text().orEmpty())
+                        else -> r.skipValue()
+                    }
+                }
+                if (f.id.isNotEmpty() && f.title.isNotEmpty()) out += f
+            }
+        }
+        return Films.assignKeys(out)
+    }
+
+    fun movieDetails(base: String, user: String, pass: String, id: String): FilmDetails {
+        var d = FilmDetails()
+        read(api(base, user, pass, "get_vod_info") + "&vod_id=${enc(id)}") { r ->
+            r.objOrSkip { name ->
+                when (name) {
+                    "info" -> d = r.info(d)
+                    "movie_data" -> r.objOrSkip { f -> if (f == "container_extension") d = d.copy(container = r.text().orEmpty()) else r.skipValue() }
+                    else -> r.skipValue()
+                }
+            }
+        }
+        return d
+    }
+
+    fun seriesDetails(base: String, user: String, pass: String, id: String): FilmDetails {
+        var d = FilmDetails()
+        val episodes = ArrayList<Episode>()
+        read(api(base, user, pass, "get_series_info") + "&series_id=${enc(id)}") { r ->
+            r.objOrSkip { name ->
+                when (name) {
+                    "info" -> d = r.info(d)
+                    // Seasons come as an object keyed by number, or on some panels as a list of lists.
+                    "episodes" -> when (r.peek()) {
+                        JsonToken.BEGIN_OBJECT -> r.obj { season -> r.arrOrSkip { r.episode(season.toIntOrNull() ?: 0)?.let { episodes += it } } }
+                        JsonToken.BEGIN_ARRAY -> r.arr { r.arrOrSkip { r.episode(0)?.let { episodes += it } } }
+                        else -> r.skipValue()
+                    }
+                    else -> r.skipValue()
+                }
+            }
+        }
+        return d.copy(episodes = episodes.sortedWith(compareBy({ it.season }, { it.number })))
+    }
+
+    private fun JsonReader.info(from: FilmDetails): FilmDetails {
+        var d = from
+        objOrSkip { f ->
+            when (f) {
+                "plot", "description" -> text()?.takeIf { it.isNotBlank() }?.let { d = d.copy(plot = it.trim()) }
+                "cast", "actors" -> text()?.takeIf { it.isNotBlank() }?.let { d = d.copy(cast = it.trim()) }
+                "director" -> d = d.copy(director = text().orEmpty().trim())
+                "genre" -> d = d.copy(genre = text().orEmpty().trim())
+                "releasedate", "releaseDate", "release_date" -> text()?.takeIf { it.isNotBlank() }?.let { d = d.copy(released = it.trim()) }
+                "duration_secs" -> d = d.copy(seconds = text()?.toDoubleOrNull()?.toInt() ?: 0)
+                "backdrop_path" -> if (peek() == JsonToken.BEGIN_ARRAY) arr { text()?.let { if (d.backdrop.isEmpty()) d = d.copy(backdrop = it) } } else d = d.copy(backdrop = text().orEmpty())
+                else -> skipValue()
+            }
+        }
+        return d
+    }
+
+    private fun JsonReader.episode(season: Int): Episode? {
+        var e = Episode(season = season)
+        objOrSkip { f ->
+            when (f) {
+                "id" -> e = e.copy(id = text().orEmpty())
+                "episode_num" -> e = e.copy(number = text()?.toIntOrNull() ?: 0)
+                "season" -> text()?.toIntOrNull()?.let { e = e.copy(season = it) }
+                "title" -> e = e.copy(title = text().orEmpty().trim())
+                "container_extension" -> e = e.copy(container = text().orEmpty())
+                "info" -> objOrSkip { i ->
+                    when (i) {
+                        "plot" -> e = e.copy(plot = text().orEmpty().trim())
+                        "duration_secs" -> e = e.copy(seconds = text()?.toDoubleOrNull()?.toInt() ?: 0)
+                        "movie_image" -> e = e.copy(poster = text().orEmpty())
+                        else -> skipValue()
+                    }
+                }
+                else -> skipValue()
+            }
+        }
+        // Many panels repeat the show and code in the title: "Harbor Lights - S01E02 - The Storm".
+        Films.episodeIn(e.title)?.let { e = e.copy(title = it.second.title) }
+        return e.takeIf { it.id.isNotEmpty() }
+    }
+
+    fun filmUrl(base: String, user: String, pass: String, kind: FilmKind, id: String, container: String) =
+        "$base/${if (kind == FilmKind.MOVIE) "movie" else "series"}/${enc(user)}/${enc(pass)}/${enc(id)}.${enc(container.ifBlank { "mp4" })}"
 
     fun shortEpg(base: String, user: String, pass: String, streamId: String, limit: Int = 24) =
         listings(api(base, user, pass, "get_short_epg") + "&stream_id=${enc(streamId)}&limit=$limit")
@@ -156,6 +266,10 @@ class XtreamClient(private val fetcher: Fetcher) {
         while (hasNext()) item()
         endArray()
     }
+
+    // Panels send [], false or null where there's nothing, whatever the type should be.
+    private inline fun JsonReader.objOrSkip(field: (String) -> Unit) { if (peek() == JsonToken.BEGIN_OBJECT) obj(field) else skipValue() }
+    private inline fun JsonReader.arrOrSkip(item: () -> Unit) { if (peek() == JsonToken.BEGIN_ARRAY) arr(item) else skipValue() }
 
     private fun JsonReader.text(): String? = when (peek()) {
         JsonToken.STRING, JsonToken.NUMBER -> nextString()

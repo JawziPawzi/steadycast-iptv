@@ -6,6 +6,7 @@ data class Settings(
     val confirmExit: Boolean = true,
     val pipOnHome: Boolean = false,
     val refreshHours: Int = 12,
+    val startOnBoot: Boolean = false,
 
     val theme: ThemeName = ThemeName.MIDNIGHT,
     val accent: Accent = Accent.AMBER,
@@ -33,6 +34,15 @@ data class Settings(
     val subtitleLanguage: String = "",
     val externalPlayer: Boolean = false,
     val skipSeconds: Int = 30,
+    /** How much live TV to keep for pausing and rewinding. 0 turns it off. */
+    val pauseMinutes: Int = 30,
+    val nextEpisode: Boolean = true,
+    val filmSort: FilmSort = FilmSort.PROVIDER,
+
+    val recordEarly: Int = 1,
+    val recordLate: Int = 3,
+    /** Which storage recordings go to, as an index into the device's list. */
+    val recordTo: Int = 0,
 
     val remote: Map<RemoteButton, PlayerAction> = emptyMap(),
 
@@ -57,6 +67,7 @@ enum class PlayerAction(val label: String) {
     NEXT_CHANNEL("Next channel"), PREVIOUS_CHANNEL("Channel before"), LAST_CHANNEL("Last watched channel"),
     HISTORY("Recent channels"), PROGRAMS("Program list"), SEARCH("Search"), FAVORITE("Add or remove favorite"),
     PICTURE("Picture size"), AUDIO("Audio track"), SUBTITLES("Subtitles"), PAUSE("Pause or play"),
+    REWIND("Skip back"), FORWARD("Skip forward"), RECORD("Record"), MULTIVIEW("Multiview"),
 }
 
 /** Remote buttons whose job in full screen can be changed. */
@@ -83,6 +94,30 @@ object Lineup {
             SortBy.NAME -> kept.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
             SortBy.NUMBER -> kept.sortedBy { it.number }
         }
+    }
+
+    /**
+     * Applies orders people chose, by group key. A group's channels swap places among themselves,
+     * so other groups don't move. New channels keep their place at the end of the group.
+     */
+    fun arrange(channels: List<Channel>, orders: Map<String, List<String>>): List<Channel> {
+        if (orders.isEmpty()) return channels
+        val sorted = channels.groupBy { Groups.key(it) }.filterKeys { it in orders }.mapValues { (g, list) -> ordered(list, orders.getValue(g)).iterator() }
+        return channels.map { c -> sorted[Groups.key(c)]?.next() ?: c }
+    }
+
+    fun ordered(channels: List<Channel>, order: List<String>): List<Channel> {
+        if (order.isEmpty()) return channels
+        val at = HashMap<String, Int>()
+        order.forEachIndexed { i, k -> at[k] = i }
+        return channels.sortedBy { at[it.key] ?: Int.MAX_VALUE }
+    }
+
+    /** [keys] with [key] moved to position [to]. */
+    fun move(keys: List<String>, key: String, to: Int): List<String> {
+        if (key !in keys) return keys
+        val rest = keys - key
+        return rest.toMutableList().apply { add(to.coerceIn(0, rest.size), key) }
     }
 
     fun rename(channels: List<Channel>, names: Map<String, String>) =

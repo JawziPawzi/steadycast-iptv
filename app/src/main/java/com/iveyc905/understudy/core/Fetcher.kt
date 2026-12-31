@@ -9,14 +9,22 @@ import java.util.zip.GZIPInputStream
 fun interface Fetcher {
     @Throws(IOException::class)
     fun open(url: String): InputStream
+
+    /** Like [open], and also says where redirects led. Links inside a playlist are relative to that. */
+    @Throws(IOException::class)
+    fun openAt(url: String): Opened = Opened(open(url), url)
 }
+
+class Opened(val stream: InputStream, val url: String)
 
 /** Error messages never include the URL, because Xtream URLs carry the password. */
 class HttpFetcher(
     private val connectTimeoutMs: Int = 8_000,
     private val readTimeoutMs: Int = 20_000,
 ) : Fetcher {
-    override fun open(url: String): InputStream {
+    override fun open(url: String): InputStream = openAt(url).stream
+
+    override fun openAt(url: String): Opened {
         var target = URL(url)
         repeat(6) {
             val c = target.openConnection() as HttpURLConnection
@@ -46,13 +54,13 @@ class HttpFetcher(
                 c.disconnect()
                 throw IOException("Server answered HTTP $code")
             }
-            return maybeGunzip(c.inputStream)
+            return Opened(maybeGunzip(c.inputStream), target.toString())
         }
         throw IOException("Too many redirects")
     }
 
     companion object {
-        const val USER_AGENT = "Steadycast/2.0"
+        const val USER_AGENT = "Steadycast/3.0"
     }
 }
 

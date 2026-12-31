@@ -1,20 +1,14 @@
 package com.iveyc905.understudy
 
-import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
-import com.iveyc905.understudy.core.Endpoint
 import com.iveyc905.understudy.core.Health
 import com.iveyc905.understudy.core.Programme
 import com.iveyc905.understudy.core.Size
-import com.iveyc905.understudy.core.Source
 import com.iveyc905.understudy.core.ThemeName
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -24,20 +18,9 @@ import org.junit.runner.RunWith
 
 /** Needs ci/fake_server.py running on the host. */
 @RunWith(AndroidJUnit4::class)
-class FailoverTest {
-    private val app = ApplicationProvider.getApplicationContext<android.app.Application>()
-
+class FailoverTest : DeviceTest() {
     @Test
     fun playsFromTheServerThatWorks() {
-        val host = "http://10.0.2.2"
-        val source = Source(
-            id = "s", name = "Home TV", username = "demo", password = "demo",
-            endpoints = listOf(
-                Endpoint("a", "Primary", "$host:9000"),
-                Endpoint("b", "Backup 1", "$host:9001"),
-                Endpoint("c", "Backup 2", "$host:9002"),
-            ),
-        )
         Store(app).save(AppConfig(listOf(source)))
         assertEquals("Saved settings should read back", source, Store(app).load()!!.sources.single())
 
@@ -52,8 +35,6 @@ class FailoverTest {
             shot("1-live")
 
             // Hide the first group. On TV, do it the way a person would: with the remote.
-            val keys = InstrumentationRegistry.getInstrumentation()
-            val tv = app.packageManager.hasSystemFeature("android.software.leanback")
             if (tv) keys.setInTouchMode(false)
             scenario.onActivity { model.screen = Screen.GROUPS }
             Thread.sleep(3_000)
@@ -87,7 +68,6 @@ class FailoverTest {
             assertTrue("Playback should continue in full screen", model.player.playing)
             shot("3-full-screen")
 
-            fun press(code: Int) { keys.sendKeyDownUpSync(code); Thread.sleep(700) }
             fun hold(code: Int) {
                 val t = SystemClock.uptimeMillis()
                 keys.sendKeySync(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
@@ -195,26 +175,5 @@ class FailoverTest {
             Thread.sleep(2_000)
             shot("5-add-backup")
         }
-    }
-
-    private var seen: AppModel? = null
-
-    private fun waitFor(what: String, check: () -> Boolean) {
-        val end = System.currentTimeMillis() + 60_000
-        while (System.currentTimeMillis() < end) {
-            var ok = false
-            InstrumentationRegistry.getInstrumentation().runOnMainSync { ok = check() }
-            if (ok) return
-            Thread.sleep(250)
-        }
-        shot("failed-waiting-for-${what.replace(' ', '-')}")
-        val m = seen
-        throw AssertionError("Timed out waiting for $what. channel=${m?.player?.channel?.name} playing=${m?.player?.playing} error=${m?.player?.error} popup=${m?.popup} screen=${m?.screen}")
-    }
-
-    private fun shot(name: String) {
-        val dir = File(app.getExternalFilesDir(null), "shots").apply { mkdirs() }
-        val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
-        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 }

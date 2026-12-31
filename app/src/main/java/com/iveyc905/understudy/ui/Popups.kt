@@ -33,7 +33,9 @@ import androidx.compose.ui.window.DialogProperties
 import com.iveyc905.understudy.AppModel
 import com.iveyc905.understudy.Popup
 import com.iveyc905.understudy.R
+import com.iveyc905.understudy.Recordings
 import com.iveyc905.understudy.core.Archive
+import com.iveyc905.understudy.core.Channel
 import com.iveyc905.understudy.core.Programme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -55,6 +57,7 @@ fun PopupHost(model: AppModel) {
                     is Popup.Choose -> ChooseBody(model, popup)
                     is Popup.Ask -> AskBody(model, popup)
                     is Popup.Programs -> ProgramsBody(model, popup)
+                    is Popup.Move -> MoveBody(model, popup.channel)
                 }
             }
         }
@@ -108,6 +111,30 @@ private fun AskBody(model: AppModel, p: Popup.Ask) {
     }
 }
 
+/** Stays open while the channel moves, with the ones around it for reference. */
+@Composable
+private fun MoveBody(model: AppModel, c: Channel) {
+    val list = model.neighbors(c)
+    val at = list.indexOfFirst { it.key == c.key }
+    if (at < 0) { model.popup = null; return }
+    Label("Move ${c.name}", 21 to 25, weight = FontWeight.SemiBold, lines = 1)
+    Label("Position ${at + 1} of ${list.size}", 15 to 17, color = Ink.Muted)
+    val from = (at - 2).coerceIn(0, (list.size - 5).coerceAtLeast(0))
+    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
+        list.subList(from, minOf(from + 5, list.size)).forEach { x ->
+            val me = x.key == c.key
+            Label(x.name, 16 to 18, Modifier.fillMaxWidth().background(if (me) Ink.Raised else Ink.Card, RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 8.dp), if (me) FontWeight.SemiBold else FontWeight.Normal, if (me) Ink.Text else Ink.Muted, 1)
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Action("Up", Modifier.weight(1f).autoFocus()) { model.move(c, at - 1) }
+        Action("Down", Modifier.weight(1f)) { model.move(c, at + 1) }
+        Action("Top", Modifier.weight(1f)) { model.move(c, 0) }
+        Action("Bottom", Modifier.weight(1f)) { model.move(c, list.size) }
+    }
+    Action("Done", Modifier.fillMaxWidth(), main = true) { model.popup = null }
+}
+
 private val day get() = SimpleDateFormat("EEE", Locale.getDefault())
 
 @Composable
@@ -131,16 +158,18 @@ private fun ProgramsBody(model: AppModel, p: Popup.Programs) {
                 itemsIndexed(list) { i, x ->
                     val live = model.now in x.start until x.stop
                     val past = x.stop <= model.now
+                    val recording = Recordings.list.any { it.channelKey == c.key && it.waiting(model.now) && it.start < x.stop && it.stop > x.start }
                     val reminded = model.config.reminders.any { it.channelKey == c.key && it.start == x.start }
                     val hint = when {
                         live && Archive.available(c, x, model.now) -> "Live now. OK plays from the start."
                         live -> "Live now"
                         past -> "Catch-up"
+                        recording -> "Set to record"
                         reminded -> "Reminder set"
-                        else -> "OK sets a reminder"
+                        else -> "Record or set a reminder"
                     }
                     Tap(
-                        { if (past || live) model.popup = null; model.playProgramme(c, x) },
+                        { if (past || live) { model.popup = null; model.playProgramme(c, x) } else model.laterMenu(c, x) },
                         Modifier.fillMaxWidth().heightIn(min = 62.dp).then(if (i == at) Modifier.autoFocus(placed) else Modifier),
                         if (live) Ink.Raised else Ink.Card, align = Alignment.CenterStart,
                     ) {

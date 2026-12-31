@@ -70,7 +70,8 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -yq ffmpeg
           ffmpeg -loglevel error -f lavfi -i testsrc2=size=640x360:rate=25 -f lavfi -i sine=frequency=440 -t 240 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 50 -c:a aac -f mpegts /tmp/video.ts
-          nohup python3 ci/fake_server.py /tmp/video.ts > /tmp/server.log 2>&1 &
+          ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25 -f lavfi -i sine=frequency=330 -t 60 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 50 -c:a aac -movflags +faststart /tmp/film.mp4
+          nohup python3 ci/fake_server.py /tmp/video.ts /tmp/film.mp4 > /tmp/server.log 2>&1 &
       - name: Free disk space for the emulator
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL "$ANDROID_HOME/ndk"

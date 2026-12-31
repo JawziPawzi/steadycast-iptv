@@ -50,11 +50,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.iveyc905.understudy.AppModel
 import com.iveyc905.understudy.R
+import com.iveyc905.understudy.Recordings
 import com.iveyc905.understudy.Screen
 import com.iveyc905.understudy.core.Channel
 import com.iveyc905.understudy.core.GuideCell
 import com.iveyc905.understudy.core.GuideLayout
 import com.iveyc905.understudy.core.Programme
+import com.iveyc905.understudy.core.RecordingState
 import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -81,22 +83,33 @@ private fun emptyMessage(model: AppModel) = when {
     model.shown.isEmpty() && model.channels.isNotEmpty() && !model.favoritesOnly -> "All groups are hidden. Choose Groups to show some."
     model.favoritesOnly -> "No favorites yet. Hold a channel, then choose Add to favorites."
     model.recentOnly -> "Channels you watch will appear here."
+    model.customGroup != null -> "This group is empty. Hold a channel, then choose Add to a group."
     else -> model.problem ?: "This server has no live channels."
 }
 
 @Composable
 private fun Filters(model: AppModel) {
-    val from = if (model.favoritesOnly) model.channels else model.shown
-    val categories = remember(from) { from.map { it.category }.filter { it.isNotBlank() }.distinct() }
+    val categories = remember(model.shown) { model.shown.map { it.category }.filter { it.isNotBlank() }.distinct() }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Chip("All", model.category == null) { model.category = null } }
-        items(categories) { c -> Chip(c, model.category == c) { model.category = c } }
+        item { Chip("All", model.category == null && !model.favoritesOnly && !model.recentOnly && model.customGroup == null) { model.show() } }
+        item { Chip("Favorites", model.favoritesOnly) { model.show(favorites = true) } }
+        item { Chip("Recent", model.recentOnly) { model.show(recent = true) } }
+        items(model.config.customGroups) { g -> Chip(g.name, model.customGroup == g.id, { model.customGroupMenu(g) }) { model.show(custom = g.id) } }
+        items(categories) { c -> Chip(c, model.category == c) { model.show(group = c) } }
     }
 }
 
+/** Switches the guide to one list of channels. */
+private fun AppModel.show(favorites: Boolean = false, recent: Boolean = false, custom: String? = null, group: String? = null) {
+    favoritesOnly = favorites
+    recentOnly = recent
+    customGroup = custom
+    category = group
+}
+
 @Composable
-private fun Chip(text: String, on: Boolean, click: () -> Unit) =
-    Tap(click, Modifier.height(44.dp), if (on) Ink.Text else Ink.Card, if (on) Ink.OnFocus else Ink.Text, RoundedCornerShape(22.dp)) {
+fun Chip(text: String, on: Boolean, hold: (() -> Unit)? = null, click: () -> Unit) =
+    Tap(click, Modifier.height(44.dp), if (on) Ink.Text else Ink.Card, if (on) Ink.OnFocus else Ink.Text, RoundedCornerShape(22.dp), onHold = hold) {
         Label(text, 15 to 17, Modifier.padding(horizontal = 16.dp), FontWeight.Medium, lines = 1)
     }
 
@@ -138,7 +151,7 @@ fun TvLive(model: AppModel) {
     val closeGroups = { placed.value = false; model.groupsOpen = false }
 
     // A different group starts at its first channel.
-    val view = Triple(model.category, model.favoritesOnly, model.recentOnly)
+    val view = listOf(model.category, model.favoritesOnly, model.recentOnly, model.customGroup)
     var lastView by remember { mutableStateOf(view) }
     LaunchedEffect(view) {
         if (view != lastView) { lastView = view; target = null; focused = null; state.scrollToItem(0); placed.value = false }
@@ -213,6 +226,7 @@ fun TvLive(model: AppModel) {
 private fun viewName(model: AppModel) = when {
     model.recentOnly -> "Recent"
     model.favoritesOnly -> "Favorites"
+    model.customGroup != null -> model.config.customGroups.firstOrNull { it.id == model.customGroup }?.name.orEmpty()
     else -> model.category ?: "All channels"
 }
 
@@ -241,16 +255,16 @@ private fun GroupColumn(model: AppModel, close: () -> Unit) {
     BackHandler(onBack = close)
     val groups = remember(model.shown) { Groups.of(model.shown).filter { it.name.isNotBlank() }.distinctBy { it.name } }
     val placed = remember { mutableStateOf(false) }
+    val mine = model.config.customGroups
     val at = when {
         model.recentOnly -> 2
         model.favoritesOnly -> 1
+        model.customGroup != null -> mine.indexOfFirst { it.id == model.customGroup } + 3
         model.category == null -> 0
-        else -> groups.indexOfFirst { it.name == model.category } + 3
+        else -> groups.indexOfFirst { it.name == model.category } + 3 + mine.size
     }
-    fun show(favorites: Boolean = false, recent: Boolean = false, group: String? = null) {
-        model.favoritesOnly = favorites
-        model.recentOnly = recent
-        model.category = group
+    fun show(favorites: Boolean = false, recent: Boolean = false, custom: String? = null, group: String? = null) {
+        model.show(favorites, recent, custom, group)
         close()
     }
     LazyColumn(
@@ -266,9 +280,14 @@ private fun GroupColumn(model: AppModel, close: () -> Unit) {
         item { GroupRow("All channels", model.shown.size, at == 0, focusAt(0)()) { show() } }
         item { GroupRow("Favorites", model.config.favorites.size, at == 1, focusAt(1)()) { show(favorites = true) } }
         item { GroupRow("Recent", model.config.history.size, at == 2, focusAt(2)()) { show(recent = true) } }
-        itemsIndexed(groups, key = { _, g -> g.key }) { i, g ->
+        itemsIndexed(mine, key = { _, g -> g.id }) { i, g ->
+            GroupRow(g.name, g.channels.size, at == i + 3, focusAt(i + 3)(), hold = { model.customGroupMenu(g) }) { show(custom = g.id) }
+        }
+        itemsIndexed(groups, key = { _, g -> g.key }) { n, g ->
+            val i = n + mine.size
             GroupRow(g.name, g.count, at == i + 3, focusAt(i + 3)(), g.key in model.config.lockedGroups, { model.groupMenu(g.key, g.name) }) { show(group = g.name) }
         }
+        item { GroupRow("New group", null, false, Modifier) { model.newGroup() } }
         item { GroupRow("Manage groups", null, false, Modifier) { model.groupsOpen = false; model.screen = Screen.GROUPS } }
     }
 }
@@ -292,7 +311,13 @@ private fun GuideBlock(cell: GuideCell, c: Channel, model: AppModel, modifier: M
         { if (p != null && p.start > model.now) model.channelMenu(c, p) else model.open(c) },
         modifier, if (live) Ink.Raised else Ink.Card, if (live) Ink.Text else Ink.Muted,
         RoundedCornerShape(8.dp), Alignment.CenterStart, "Play ${c.name}", onFocus, { model.channelMenu(c, p) },
-    ) { Label(p?.title ?: "No guide", 15 to 17, Modifier.padding(horizontal = 12.dp), FontWeight.Medium, lines = 1) }
+    ) {
+        val recording = Recordings.list.any { it.channelKey == c.key && it.start < cell.stop && it.stop > cell.start && (it.state == RecordingState.RECORDING || it.waiting(model.now)) }
+        Row(Modifier.padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            if (recording) Glyph(R.drawable.ic_record, "Set to record", 18.dp)
+            Label(p?.title ?: "No guide", 15 to 17, weight = FontWeight.Medium, lines = 1)
+        }
+    }
 }
 
 // Phone

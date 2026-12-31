@@ -16,9 +16,13 @@ import androidx.lifecycle.viewModelScope
 import com.iveyc905.understudy.core.Archive
 import com.iveyc905.understudy.core.Backup
 import com.iveyc905.understudy.core.Channel
+import com.iveyc905.understudy.core.CustomGroup
 import com.iveyc905.understudy.core.Endpoint
 import com.iveyc905.understudy.core.EndpointStatus
 import com.iveyc905.understudy.core.Fetcher
+import com.iveyc905.understudy.core.Film
+import com.iveyc905.understudy.core.FilmItem
+import com.iveyc905.understudy.core.Films
 import com.iveyc905.understudy.core.Groups
 import com.iveyc905.understudy.core.GuideLayout
 import com.iveyc905.understudy.core.Health
@@ -26,8 +30,13 @@ import com.iveyc905.understudy.core.HttpFetcher
 import com.iveyc905.understudy.core.Lineup
 import com.iveyc905.understudy.core.LoginRejectedException
 import com.iveyc905.understudy.core.Programme
+import com.iveyc905.understudy.core.Progress
+import com.iveyc905.understudy.core.Recording
+import com.iveyc905.understudy.core.RecordingState
 import com.iveyc905.understudy.core.Reminder
+import com.iveyc905.understudy.core.Schedule
 import com.iveyc905.understudy.core.Settings
+import com.iveyc905.understudy.core.SortBy
 import com.iveyc905.understudy.core.Source
 import com.iveyc905.understudy.core.SourceSession
 import com.iveyc905.understudy.core.Span
@@ -45,7 +54,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
-enum class Screen { LIVE, SEARCH, GROUPS, SERVERS, EDIT, PLAYER, SETTINGS }
+enum class Screen { LIVE, SEARCH, GROUPS, SERVERS, EDIT, PLAYER, SETTINGS, MOVIES, SERIES, DETAILS, RECORDINGS, MULTIVIEW }
 
 /** A panel on top of the current screen. */
 sealed interface Popup {
@@ -57,6 +66,8 @@ sealed interface Popup {
         val pin: Boolean = false, val secret: Boolean = false, val done: (String) -> String?,
     ) : Popup
     data class Programs(val channel: Channel) : Popup
+    /** Moves a channel within the list it was picked from. */
+    data class Move(val channel: Channel) : Popup
 }
 
 /** What the add/edit form is working on. Both null means a new source. */
@@ -74,7 +85,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private val saveLock = Mutex()
     private var watcher: Job? = null
 
-    val player = PlayerController(app, viewModelScope) { refreshStatuses() }
+    val player = PlayerController(app, viewModelScope, fetcher, onFilmEnd = ::filmEnded) { refreshStatuses() }
+    val multi = Multiview(app, viewModelScope, fetcher) { refreshStatuses() }
+    val library = Library(viewModelScope) { config.sources.mapNotNull { sessions[it.id] } }
 
     var config by mutableStateOf(AppConfig()); private set
     var ready by mutableStateOf(false); private set
@@ -91,6 +104,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var category by mutableStateOf<String?>(null)
     var favoritesOnly by mutableStateOf(false)
     var recentOnly by mutableStateOf(false)
+    /** Id of the group someone made that's on screen, or null. */
+    var customGroup by mutableStateOf<String?>(null)
+    /** The movie or series on the details screen. */
+    var detail by mutableStateOf<FilmItem?>(null); private set
+    var detailProblem by mutableStateOf(false); private set
+    private var detailFrom = Screen.MOVIES
+    private var filmFrom = Screen.DETAILS
+    /** Set when it's time to ask to show notifications, which recording uses. */
+    var askNotifications by mutableStateOf(false)
     var query by mutableStateOf("")
     var groupsOpen by mutableStateOf(false)
     var popup by mutableStateOf<Popup?>(null)
@@ -108,10 +130,16 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
-            val loaded = withContext(Dispatchers.IO) { store.load() }
+            val loaded = withContext(Dispatchers.IO) {
+                Timeshift.clean(app)
+                Recordings.load(app)
+                Recordings.arm(app)
+                store.load()
+            }
             if (loaded == null) problem = "Your saved servers couldn't be read. Please add them again."
             config = loaded ?: AppConfig()
             player.configure(settings)
+            BootReceiver.set(app, settings.startOnBoot)
             ready = true
             config.sources.forEach { reload(it) }
         }
@@ -125,22 +153,27 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 now = System.currentTimeMillis()
                 checkReminders()
                 refreshStale()
+                if (player.playing) saveProgress()
                 delay(20_000)
                 if (++ticks % 3 == 0) recheckFailed()
             }
         }
         player.resume()
+        multi.resume()
     }
 
     fun onBackground() {
         watcher?.cancel()
+        saveProgress()
         player.stop()
+        multi.stop()
         unlocked = false
     }
 
     fun showAll() {
         favoritesOnly = false
         recentOnly = false
+        customGroup = null
         category = null
         query = ""
         groupsOpen = false
@@ -155,23 +188,39 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun change(next: Settings) {
         update(config.copy(settings = next))
         player.configure(next)
+        BootReceiver.set(getApplication(), next.startOnBoot)
         publishChannels()
     }
 
-    override fun onCleared() = player.release()
+    override fun onCleared() {
+        multi.close()
+        player.release()
+    }
 
     // Channels
 
     private val visible by derivedStateOf {
         val q = query.trim()
-        if (recentOnly) return@derivedStateOf channels.associateBy { it.key }.let { all -> config.history.mapNotNull { all[it] } }
-        // A favorite was picked by hand, so it stays in Favorites even if its group is hidden.
-        val from = if (favoritesOnly) channels.filter { it.key in config.favorites }.let { Lineup.build(it, emptySet(), emptySet(), settings.sort) } else shown
+        val custom = config.customGroups.firstOrNull { it.id == customGroup }
+        // Anything picked by hand stays even if its group is hidden.
+        val from = when {
+            recentOnly -> pick(config.history)
+            custom != null -> pick(custom.channels)
+            favoritesOnly -> favorites()
+            else -> shown
+        }
         from.filter { c ->
             (category == null || c.category == category) &&
                 (q.isEmpty() || c.name.contains(q, true) ||
                     epg[c.key]?.let { GuideLayout.current(it, now) }?.title?.contains(q, true) == true)
         }
+    }
+
+    private fun pick(keys: List<String>) = channels.associateBy { it.key }.let { all -> keys.mapNotNull { all[it] } }
+
+    private fun favorites(): List<Channel> {
+        val list = Lineup.build(channels.filter { it.key in config.favorites }, emptySet(), emptySet(), settings.sort)
+        return if (settings.sort == SortBy.PLAYLIST) Lineup.ordered(list, config.orders[AppConfig.FAVORITES].orEmpty()) else list
     }
 
     fun visibleChannels(): List<Channel> = visible
@@ -191,6 +240,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun play(c: Channel, span: Span? = null, title: String = "", then: () -> Unit = {}) {
         if (isLocked(c) && !unlocked) return withPin { play(c, span, title, then) }
         val s = sessions[c.sourceId] ?: return
+        saveProgress()
+        multi.close()
         player.play(c, s, span, title)
         ensureEpg(c)
         update(config.copy(lastChannel = c.key, history = (listOf(c.key) + (config.history - c.key)).take(30)))
@@ -284,6 +335,187 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         ensureEpg(c)
     }
 
+    // Groups people make, and channel order
+
+    fun addToGroup(c: Channel, id: String) = update(config.copy(customGroups = config.customGroups.map { if (it.id == id && c.key !in it.channels) it.copy(channels = it.channels + c.key) else it }))
+
+    fun takeFromGroup(c: Channel, id: String) = update(config.copy(customGroups = config.customGroups.map { if (it.id == id) it.copy(channels = it.channels - c.key) else it }))
+
+    fun addGroup(name: String, first: Channel? = null) =
+        update(config.copy(customGroups = config.customGroups + CustomGroup(UUID.randomUUID().toString(), name.trim(), listOfNotNull(first?.key))))
+
+    fun renameGroup(id: String, name: String) = update(config.copy(customGroups = config.customGroups.map { if (it.id == id) it.copy(name = name.trim()) else it }))
+
+    fun removeGroup(id: String) {
+        if (customGroup == id) customGroup = null
+        update(config.copy(customGroups = config.customGroups.filter { it.id != id }))
+    }
+
+    /** Recent channels are in the order they were watched, and other sort orders leave nothing to move. */
+    fun canMove() = !recentOnly && (customGroup != null || settings.sort == SortBy.PLAYLIST)
+
+    /** The channels [c] can move among: the list on screen, or its own group when that shows everything. */
+    fun neighbors(c: Channel): List<Channel> = when {
+        customGroup != null -> pick(config.customGroups.firstOrNull { it.id == customGroup }?.channels.orEmpty())
+        favoritesOnly -> favorites()
+        else -> shown.filter { Groups.key(it) == Groups.key(c) }
+    }
+
+    fun move(c: Channel, to: Int) {
+        val id = customGroup
+        val keys = Lineup.move(neighbors(c).map { it.key }, c.key, to)
+        update(
+            if (id != null) config.copy(customGroups = config.customGroups.map { g -> if (g.id == id) g.copy(channels = keys + (g.channels - keys.toSet())) else g })
+            else config.copy(orders = config.orders + ((if (favoritesOnly) AppConfig.FAVORITES else Groups.key(c)) to keys)),
+        )
+        if (id == null && !favoritesOnly) publishChannels()
+    }
+
+    fun resetOrder() {
+        update(config.copy(orders = emptyMap()))
+        publishChannels()
+    }
+
+    // Movies, series and recordings
+
+    fun isLocked(f: FilmItem) = config.pin.isNotEmpty() && f.groupKey in config.lockedGroups
+
+    fun showDetails(f: FilmItem) {
+        if (isLocked(f) && !unlocked) return withPin { showDetails(f) }
+        if (screen != Screen.DETAILS) detailFrom = screen
+        detail = f
+        screen = Screen.DETAILS
+        loadDetail()
+    }
+
+    fun loadDetail() {
+        val f = detail ?: return
+        detailProblem = false
+        viewModelScope.launch { if (!library.loadDetails(f) && detail == f) detailProblem = true }
+    }
+
+    /** Picks up where it was left unless [from] says otherwise. */
+    fun play(f: Film, from: Long? = null) {
+        val item = f.item
+        if (item != null && isLocked(item) && !unlocked) return withPin { play(f, from) }
+        val s = if (item == null) null else sessions[item.sourceId] ?: return
+        saveProgress()
+        multi.close()
+        if (screen != Screen.PLAYER) filmFrom = screen
+        player.play(f, s, from ?: config.progress[f.key]?.takeIf { it.started }?.position ?: 0)
+        screen = Screen.PLAYER
+    }
+
+    fun play(r: Recording) {
+        if (config.pin.isNotEmpty() && !unlocked && (r.channelKey in config.lockedChannels || channel(r.channelKey)?.let { isLocked(it) } == true)) return withPin { play(r) }
+        val files = r.files.filter { File(it).length() > 0 }
+        if (files.isEmpty()) return say("This recording's file is missing. Its storage may be unplugged.")
+        play(Film("recording|" + r.id, r.title.ifBlank { r.channelName }, r.channelName, files = files))
+    }
+
+    fun nextEpisode(): Film? {
+        val f = player.film ?: return null
+        val show = f.item ?: return null
+        val e = f.episode ?: return null
+        return Films.after(library.details[show.key]?.episodes.orEmpty(), e)?.let { Film.episode(show, it) }
+    }
+
+    fun saveProgress() {
+        val f = player.film ?: return
+        val (at, length) = player.filmProgress()
+        if (length <= 0 || at < 5_000) return
+        val all = config.progress + (f.key to Progress(at, length, System.currentTimeMillis()))
+        // Enough to remember a few long series without the file growing for ever.
+        update(config.copy(progress = if (all.size <= 1_000) all else all.entries.sortedByDescending { it.value.at }.take(900).associate { it.key to it.value }))
+    }
+
+    private fun filmEnded() {
+        saveProgress()
+        val next = if (settings.nextEpisode) nextEpisode() else null
+        if (next != null) play(next, 0) else leavePlayer()
+    }
+
+    /** Closes full screen. Channels keep playing in the guide's preview, films stop. */
+    fun leavePlayer() {
+        if (player.film == null) { screen = Screen.LIVE; return }
+        saveProgress()
+        player.clear()
+        screen = filmFrom
+    }
+
+    /** What Back does outside the guide. */
+    fun back() {
+        when (screen) {
+            Screen.EDIT -> screen = if (config.sources.isNotEmpty()) Screen.SERVERS else Screen.LIVE
+            Screen.PLAYER -> leavePlayer()
+            Screen.DETAILS -> screen = detailFrom
+            Screen.MULTIVIEW -> closeMultiview()
+            else -> screen = Screen.LIVE
+        }
+    }
+
+    fun toggleFavorite(f: FilmItem) =
+        update(config.copy(favoriteFilms = if (f.key in config.favoriteFilms) config.favoriteFilms - f.key else config.favoriteFilms + f.key))
+
+    /** Records from [start] to [stop]. With [padded], adds the extra minutes chosen in Settings. */
+    fun record(c: Channel, title: String, start: Long, stop: Long, padded: Boolean) = withPinIfLocked(c) {
+        val t = System.currentTimeMillis()
+        val app = getApplication<Application>()
+        val r = Recording(
+            UUID.randomUUID().toString(), c.sourceId, c.key, c.name, title,
+            if (padded) maxOf(start - settings.recordEarly * 60_000L, minOf(t, start)) else start, if (padded) stop + settings.recordLate * 60_000L else stop,
+        )
+        if (Recordings.list.any { it.channelKey == c.key && it.start == r.start && it.stop == r.stop && it.waiting(t) }) return@withPinIfLocked say("That's already set to record.")
+        Recordings.add(app, r)
+        Recordings.startDue(app)
+        askNotifications = true
+        val others = Schedule.overlapping(Recordings.list, r).size
+        val watching = if (r.start <= t && player.channel?.sourceId == c.sourceId) 1 else 0
+        val most = source(c.sourceId)?.endpoints?.mapNotNull { statuses[it.id]?.maxConnections }?.filter { it > 0 }?.maxOrNull()
+        say(
+            when {
+                most != null && others + watching + 1 > most -> "Set to record, but your account allows only $most ${if (most == 1) "stream" else "streams"} at once, so something may stop."
+                r.start <= t -> "Recording ${c.name}."
+                else -> "Set to record."
+            },
+        )
+    }
+
+    fun recordingOn(c: Channel) = Recordings.list.firstOrNull { it.channelKey == c.key && (it.state == RecordingState.RECORDING || (it.waiting(now) && it.start <= now)) }
+
+    fun stopRecording(r: Recording) {
+        RecordingService.stop(getApplication(), r.id)
+        say("Recording stopped.")
+    }
+
+    fun removeRecording(r: Recording) {
+        if (r.state == RecordingState.RECORDING) RecordingService.stop(getApplication(), r.id)
+        Recordings.remove(getApplication(), r.id)
+        update(config.copy(progress = config.progress - ("recording|" + r.id)))
+    }
+
+    // Multiview
+
+    /** Opens multiview with what's playing now, plus [c]. */
+    fun openMultiview(c: Channel? = null) {
+        val was = player.channel
+        saveProgress()
+        player.clear()
+        screen = Screen.MULTIVIEW
+        if (was != null) addTile(was)
+        if (c != null && c.key != was?.key) addTile(c)
+    }
+
+    fun addTile(c: Channel, instead: Int? = null) = withPinIfLocked(c) {
+        val s = sessions[c.sourceId] ?: return@withPinIfLocked
+        if (instead != null) multi.change(instead, c, s) else multi.add(c, s, settings)
+    }
+
+    fun closeMultiview(watch: Channel? = null) {
+        multi.close()
+        if (watch != null) play(watch) { screen = Screen.PLAYER } else screen = Screen.LIVE
+    }
+
     private fun shifted(c: Channel, list: List<Programme>): List<Programme> {
         val ms = ((config.guideShifts[c.key] ?: 0) + (source(c.sourceId)?.guideShiftMinutes ?: 0)) * 60_000L
         return if (ms == 0L) list else list.map { it.copy(start = it.start + ms, stop = it.stop + ms) }
@@ -357,7 +589,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             say("Playback stops in 1 minute.")
             delay(60_000)
             sleepAt = null
+            saveProgress()
             player.clear()
+            multi.close()
             screen = Screen.LIVE
         }
     }
@@ -372,7 +606,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         player.clear()
         loads.values.forEach { it.cancel() }
         loads.clear(); sessions.clear(); bySource.clear(); epg.clear(); epgAt.clear()
+        library.reset()
+        customGroup = null
         update(next)
+        BootReceiver.set(getApplication(), next.settings.startOnBoot)
         player.configure(settings)
         publishChannels()
         config.sources.forEach { reload(it) }
@@ -397,6 +634,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun saveSource(source: Source) {
         val exists = config.sources.any { it.id == source.id }
         update(config.copy(sources = if (exists) config.sources.map { if (it.id == source.id) source else it } else config.sources + source))
+        library.reset()
         reload(source)
     }
 
@@ -415,6 +653,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         loads.remove(source.id)?.cancel()
         sessions.remove(source.id)
         bySource.remove(source.id)
+        library.reset()
         if (player.channel?.sourceId == source.id) player.clear()
         update(
             config.copy(
@@ -485,7 +724,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     private fun publishChannels() {
         channels = Lineup.rename(config.sources.flatMap { bySource[it.id].orEmpty() }, config.names)
-        shown = Lineup.build(channels, config.hiddenGroups, config.hiddenChannels, settings.sort)
+        val ordered = if (settings.sort == SortBy.PLAYLIST) Lineup.arrange(channels, config.orders) else channels
+        shown = Lineup.build(ordered, config.hiddenGroups, config.hiddenChannels, settings.sort)
         if (category != null && shown.none { it.category == category }) category = null
     }
 
@@ -512,6 +752,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private fun refreshStale() {
         if (settings.refreshHours == 0) return
         val limit = settings.refreshHours * 3_600_000L
+        // Don't swap the server list out from under something that's playing from it.
+        if (player.film != null || multi.tiles.isNotEmpty()) return
         config.sources.filter { s -> loadedAt[s.id]?.let { now - it > limit } == true && loads[s.id]?.isActive != true }.forEach { reload(it) }
     }
 

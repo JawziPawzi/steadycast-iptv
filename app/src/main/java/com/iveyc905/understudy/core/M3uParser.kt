@@ -2,13 +2,21 @@ package com.iveyc905.understudy.core
 
 import java.io.InputStream
 
-data class Playlist(val channels: List<Channel>, val epgUrl: String)
+data class Playlist(
+    val channels: List<Channel>, val epgUrl: String,
+    val movies: List<FilmItem> = emptyList(), val series: List<FilmItem> = emptyList(),
+    /** Episodes by the key of their series. */
+    val episodes: Map<String, List<Episode>> = emptyMap(),
+)
 
 object M3uParser {
     private val attr = Regex("([A-Za-z0-9_-]+)=\"([^\"]*)\"")
 
     fun parse(input: InputStream, sourceId: String): Playlist {
         val out = ArrayList<Channel>()
+        val movies = ArrayList<FilmItem>()
+        val series = LinkedHashMap<String, FilmItem>()
+        val episodes = HashMap<String, MutableList<Episode>>()
         var epg = ""
         var info: String? = null
         var group = ""
@@ -35,12 +43,23 @@ object M3uParser {
                             val name = displayName(i).ifEmpty { a["tvg-name"].orEmpty() }
                             val catchup = a["catchup"] ?: a["catchup-type"] ?: header["catchup"].orEmpty()
                             val days = (a["catchup-days"] ?: a["tvg-rec"] ?: header["catchup-days"])?.toIntOrNull()
-                            if (name.isNotEmpty()) {
+                            val category = a["group-title"]?.takeIf { it.isNotBlank() } ?: group
+                            if (name.isNotEmpty() && Films.isFilm(line)) {
+                                val poster = a["tvg-logo"].orEmpty()
+                                val found = Films.episodeIn(name)
+                                if (found == null) movies += FilmItem(
+                                    sourceId = sourceId, title = name, category = category, poster = poster, directUrl = line,
+                                ) else {
+                                    val key = Films.keyOf(sourceId, FilmKind.SERIES, found.first)
+                                    series.getOrPut(key) { FilmItem(key, sourceId, FilmKind.SERIES, title = found.first, category = category, poster = poster) }
+                                    episodes.getOrPut(key) { ArrayList() } += found.second.copy(directUrl = line, poster = poster)
+                                }
+                            } else if (name.isNotEmpty()) {
                                 out += Channel(
                                     sourceId = sourceId,
                                     number = a["tvg-chno"]?.toIntOrNull() ?: (out.size + 1),
                                     name = name,
-                                    category = a["group-title"]?.takeIf { it.isNotBlank() } ?: group,
+                                    category = category,
                                     directUrl = line,
                                     epgId = a["tvg-id"].orEmpty().ifEmpty { a["tvg-name"].orEmpty() },
                                     logo = a["tvg-logo"].orEmpty(),
@@ -57,7 +76,7 @@ object M3uParser {
             }
         }
         if (!sawContent) throw java.io.IOException("That isn't an M3U playlist")
-        return Playlist(assignKeys(out), epg)
+        return Playlist(assignKeys(out), epg, Films.assignKeys(movies), series.values.toList(), episodes)
     }
 
     private fun attrs(line: String): Map<String, String> =

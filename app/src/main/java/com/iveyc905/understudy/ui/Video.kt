@@ -78,8 +78,9 @@ fun Modifier.autoFocus(done: MutableState<Boolean>? = null): Modifier = composed
 
 @OptIn(UnstableApi::class)
 @Composable
-fun VideoSurface(model: AppModel, modifier: Modifier = Modifier, focusRetry: Boolean = false) {
-    val controller = model.player
+fun VideoSurface(
+    model: AppModel, modifier: Modifier = Modifier, focusRetry: Boolean = false, controller: PlayerController = model.player, canRetry: Boolean = true,
+) {
     Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
         AndroidView(
             factory = { context ->
@@ -106,7 +107,7 @@ fun VideoSurface(model: AppModel, modifier: Modifier = Modifier, focusRetry: Boo
         if (error != null) {
             Column(Modifier.padding(24.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
                 Label(error, 15 to 18)
-                Tap(controller::retry, Modifier.height(48.dp).then(if (focusRetry) Modifier.autoFocus() else Modifier), Ink.Raised) { Label("Try again", 15 to 18, Modifier.padding(horizontal = 20.dp), FontWeight.SemiBold) }
+                if (canRetry) Tap(controller::retry, Modifier.height(48.dp).then(if (focusRetry) Modifier.autoFocus() else Modifier), Ink.Raised) { Label("Try again", 15 to 18, Modifier.padding(horizontal = 20.dp), FontWeight.SemiBold) }
             }
         } else if (controller.buffering) {
             CircularProgressIndicator(Modifier.size(36.dp), color = Ink.Text, strokeWidth = 3.dp)
@@ -124,7 +125,7 @@ fun NoticeBar(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun PlayButton(controller: PlayerController) =
     Tap(controller::togglePlay, Modifier.size(48.dp), Ink.Focus, Ink.OnFocus, RoundedCornerShape(24.dp)) {
-        if (controller.playing) Glyph(R.drawable.ic_pause, "Pause") else Glyph(R.drawable.ic_play, "Play")
+        if (controller.wanted && controller.error == null) Glyph(R.drawable.ic_pause, "Pause") else Glyph(R.drawable.ic_play, "Play")
     }
 
 @Composable

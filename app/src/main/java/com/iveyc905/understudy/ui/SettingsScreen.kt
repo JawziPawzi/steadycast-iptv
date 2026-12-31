@@ -1,7 +1,9 @@
 package com.iveyc905.understudy.ui
 
+import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -42,9 +44,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.iveyc905.understudy.AppModel
+import com.iveyc905.understudy.BootReceiver
 import com.iveyc905.understudy.BuildConfig
 import com.iveyc905.understudy.Popup
 import com.iveyc905.understudy.Popup.Option
+import com.iveyc905.understudy.Recordings
 import com.iveyc905.understudy.Screen
 import com.iveyc905.understudy.core.Accent
 import com.iveyc905.understudy.core.ClockStyle
@@ -83,6 +87,7 @@ private fun sections(m: AppModel, backup: () -> Unit, restore: () -> Unit): List
             m.choice("Open the app on", s.startOn, StartOn.entries, { it.label }) { copy(startOn = it) },
             m.toggle("Confirm before exiting", s.confirmExit, "Press Back twice to leave the app.") { copy(confirmExit = it) },
             m.toggle("Picture-in-picture on Home", s.pipOnHome, "Keeps playing in a small window, on devices that support it.") { copy(pipOnHome = it) },
+            Item("Open when the device starts", if (s.startOnBoot) "On" else "Off", "For a TV you use mostly for this app.") { m.toggleBoot() },
             Item("Back up settings", note = "Saves everything, including server logins, in a file locked with a password.", press = backup),
             Item("Restore a backup", note = "Replaces what's set up now.", press = restore),
         )),
@@ -91,7 +96,7 @@ private fun sections(m: AppModel, backup: () -> Unit, restore: () -> Unit): List
             Item("Manage groups", "${c.hiddenGroups.size} hidden") { m.screen = Screen.GROUPS },
             m.toggle("Hide new groups", s.hideNewGroups, "Groups your provider adds later start out hidden.") { copy(hideNewGroups = it) },
             m.choice("Update channels and guide", s.refreshHours, listOf(0, 4, 6, 12, 24), { if (it == 0) "Only when the app opens" else "Every $it hours" }) { copy(refreshHours = it) },
-            Item("Update now") { c.sources.forEach { m.reload(it) }; m.say("Updating channels and guide.") },
+            Item("Update now") { c.sources.forEach { m.reload(it) }; m.library.reset(); m.say("Updating channels and guide.") },
         )),
         Section("TV guide", listOf(
             m.choice("Hours shown", s.guideHours, listOf(1, 2, 3, 4), { if (it == 1) "1 hour" else "$it hours" }) { copy(guideHours = it) },
@@ -100,6 +105,7 @@ private fun sections(m: AppModel, backup: () -> Unit, restore: () -> Unit): List
             m.toggle("Preview", s.showPreview, "First press previews a channel, second opens it. Turn off to go straight to full screen.") { copy(showPreview = it) },
             m.toggle("Channel numbers", s.showNumbers) { copy(showNumbers = it) },
             m.toggle("Channel logos", s.showLogos) { copy(showLogos = it) },
+            Item("Undo channel moves", if (c.orders.isEmpty()) "None" else "", "Puts channels back in your provider's order. Your own groups keep theirs.") { m.resetOrder(); m.say("Channels are back in your provider's order.") },
             Item("Show hidden channels", "${c.hiddenChannels.size} hidden", "Brings back every channel you've hidden one by one.") { m.showHiddenChannels(); m.say("Hidden channels are back.") },
         )),
         Section("Appearance", listOf(
@@ -120,9 +126,19 @@ private fun sections(m: AppModel, backup: () -> Unit, restore: () -> Unit): List
             m.toggle("Tunneled playback", s.tunneling, "Can smooth 4K on some TVs. Turn off if you lose picture or sound.") { copy(tunneling = it) },
             m.choice("Preferred audio", s.audioLanguage, LANGUAGES, { if (it.isEmpty()) "Stream default" else languageName(it) }) { copy(audioLanguage = it) },
             m.choice("Subtitles", s.subtitleLanguage, LANGUAGES, { if (it.isEmpty()) "Off" else languageName(it) }) { copy(subtitleLanguage = it) },
-            m.choice("Skip step", s.skipSeconds, listOf(10, 30, 60, 120, 300), { if (it < 60) "$it seconds" else "${it / 60} min" }, "For catch-up. Some servers can only skip by whole minutes.") { copy(skipSeconds = it) },
+            m.choice("Pause and rewind live TV", s.pauseMinutes, listOf(0, 15, 30, 60, 120), { if (it == 0) "Off" else "Up to ${length(it * 60)}" }, "Keeps what you're watching on this device, which takes roughly 1 to 4 GB an hour. Applies from the next channel you open. Turn it off on devices with little storage.") { copy(pauseMinutes = it) },
+            m.toggle("Play the next episode", s.nextEpisode, "Starts it when one ends.") { copy(nextEpisode = it) },
+            m.choice("Skip step", s.skipSeconds, listOf(10, 30, 60, 120, 300), { if (it < 60) "$it seconds" else "${it / 60} min" }, "For movies, recordings, catch-up and live TV. Some catch-up servers can only skip by whole minutes.") { copy(skipSeconds = it) },
             m.toggle("Always use another player", s.externalPlayer, "Opens channels in another video app, which gets the stream address and your login. Failover won't work there.") { copy(externalPlayer = it) },
             Item("Sleep timer", if (m.sleepAt != null) "On" else "Off") { m.sleepMenu() },
+        )),
+        Section("Recording", listOf(
+            m.choice("Start early", s.recordEarly, listOf(0, 1, 2, 5, 10), { if (it == 0) "On time" else "$it min" }) { copy(recordEarly = it) },
+            m.choice("Finish late", s.recordLate, listOf(0, 1, 3, 5, 10, 15, 30), { if (it == 0) "On time" else "$it min" }, "Useful for sports that run over.") { copy(recordLate = it) },
+            Recordings.places(m.getApplication()).let { places ->
+                m.choice("Save to", s.recordTo.takeIf { it in places.indices } ?: 0, places.indices.toList(), { places[it].first }, "USB drives and cards appear here once plugged in. Recordings are deleted if you uninstall the app.") { copy(recordTo = it) }
+            },
+            Item("See recordings", "${Recordings.list.size}") { m.screen = Screen.RECORDINGS },
         )),
         Section("Remote", RemoteButton.entries.map { b ->
             m.choice(b.label, s.action(b), PlayerAction.entries, { it.label }, "In full screen.") { copy(remote = if (it == b.usual) remote - b else remote + (b to it)) }
@@ -139,6 +155,24 @@ private fun sections(m: AppModel, backup: () -> Unit, restore: () -> Unit): List
         Section("About", listOf(
             Item("Steadycast", "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", "No ads, accounts or tracking.") {},
         )),
+    )
+}
+
+private fun AppModel.toggleBoot() {
+    val on = !settings.startOnBoot
+    change(settings.copy(startOnBoot = on))
+    val app = getApplication<Application>()
+    if (!on || BootReceiver.allowed(app)) return
+    popup = Popup.Choose(
+        "One more step", listOf(
+            Option("Open that setting") {
+                val opened = runCatching {
+                    app.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${app.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }.isSuccess
+                if (!opened) popup = Popup.Choose("This device doesn't show that setting", listOf(Option("OK") {}), "You can still allow it from a computer with: adb shell appops set ${app.packageName} SYSTEM_ALERT_WINDOW allow")
+            },
+            Option("Not now") {},
+        ), "Android only lets an app open itself if it's allowed to display over other apps.",
     )
 }
 

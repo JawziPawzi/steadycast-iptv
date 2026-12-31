@@ -73,6 +73,9 @@ data class EndpointStatus(
     val hls: Boolean = false,
 )
 
+/** A group someone made themselves. Channels are in the order they chose. */
+data class CustomGroup(val id: String = "", val name: String = "", val channels: List<String> = emptyList())
+
 /** Thrown when the server answered but refused the login. */
 class LoginRejectedException(message: String) : Exception(message)
 

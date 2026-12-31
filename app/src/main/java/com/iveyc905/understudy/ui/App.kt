@@ -1,7 +1,11 @@
 package com.iveyc905.understudy.ui
 
+import android.Manifest
 import android.app.Activity
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +40,7 @@ import com.iveyc905.understudy.EditTarget
 import com.iveyc905.understudy.R
 import com.iveyc905.understudy.Screen
 import com.iveyc905.understudy.core.ClockStyle
+import com.iveyc905.understudy.core.FilmKind
 
 @Composable
 fun AppRoot(model: AppModel, tv: Boolean) {
@@ -54,11 +59,11 @@ fun AppRoot(model: AppModel, tv: Boolean) {
             }
             val activity = LocalContext.current as? Activity
             var leaving by remember { mutableLongStateOf(0L) }
+            AskNotifications(model, tv)
             BackHandler(model.screen != Screen.LIVE || (tv && model.settings.confirmExit)) {
                 val t = System.currentTimeMillis()
                 when {
-                    model.screen == Screen.EDIT && model.config.sources.isNotEmpty() -> model.screen = Screen.SERVERS
-                    model.screen != Screen.LIVE -> model.screen = Screen.LIVE
+                    model.screen != Screen.LIVE -> model.back()
                     t - leaving < 3_000 -> activity?.finish()
                     else -> { leaving = t; model.say("Press Back again to exit.") }
                 }
@@ -67,6 +72,8 @@ fun AppRoot(model: AppModel, tv: Boolean) {
                 when {
                     !model.ready -> Unit
                     model.screen == Screen.PLAYER -> FullPlayer(model)
+                    model.screen == Screen.MULTIVIEW -> MultiviewScreen(model)
+                    model.screen == Screen.DETAILS -> Box(Modifier.fillMaxSize().safe(tv)) { FilmDetailsScreen(model) }
                     model.screen == Screen.EDIT -> Box(Modifier.fillMaxSize().safe(tv)) { EditScreen(model) }
                     tv -> Row(Modifier.fillMaxSize()) {
                         Rail(model)
@@ -86,11 +93,25 @@ fun AppRoot(model: AppModel, tv: Boolean) {
     }
 }
 
+/** Recording shows a notification while it runs, and phones ask before allowing those. */
+@Composable
+private fun AskNotifications(model: AppModel, tv: Boolean) {
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(model.askNotifications) {
+        if (!model.askNotifications) return@LaunchedEffect
+        if (!tv && Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+        model.askNotifications = false
+    }
+}
+
 private fun Modifier.safe(tv: Boolean) = if (tv) this else this.statusBarsPadding().navigationBarsPadding().imePadding()
 
 @Composable
 private fun Page(model: AppModel) = when {
-    model.config.sources.isEmpty() && model.screen != Screen.SETTINGS -> Welcome(model)
+    model.config.sources.isEmpty() && model.screen != Screen.SETTINGS && model.screen != Screen.RECORDINGS -> Welcome(model)
+    model.screen == Screen.MOVIES -> androidx.compose.runtime.key(Screen.MOVIES) { FilmsScreen(model, FilmKind.MOVIE) }
+    model.screen == Screen.SERIES -> androidx.compose.runtime.key(Screen.SERIES) { FilmsScreen(model, FilmKind.SERIES) }
+    model.screen == Screen.RECORDINGS -> RecordingsScreen(model)
     model.screen == Screen.SERVERS -> ServersScreen(model)
     model.screen == Screen.GROUPS -> GroupsScreen(model)
     model.screen == Screen.SETTINGS -> SettingsScreen(model)
@@ -126,6 +147,9 @@ private fun Rail(model: AppModel) {
         RailItem(R.drawable.ic_search, "Search", model.screen == Screen.SEARCH) { model.screen = Screen.SEARCH }
         RailItem(R.drawable.ic_tv, "TV guide", live && !model.favoritesOnly) { model.showAll(); model.screen = Screen.LIVE }
         RailItem(R.drawable.ic_star, "Favorites", live && model.favoritesOnly) { model.showAll(); model.favoritesOnly = true; model.screen = Screen.LIVE }
+        RailItem(R.drawable.ic_movie, "Movies", model.screen == Screen.MOVIES) { model.screen = Screen.MOVIES }
+        RailItem(R.drawable.ic_series, "Series", model.screen == Screen.SERIES) { model.screen = Screen.SERIES }
+        RailItem(R.drawable.ic_record, "Recordings", model.screen == Screen.RECORDINGS) { model.screen = Screen.RECORDINGS }
         Spacer(Modifier.weight(1f))
         RailItem(R.drawable.ic_servers, "Servers", model.screen == Screen.SERVERS) { model.openServers() }
         RailItem(R.drawable.ic_settings, "Settings", model.screen == Screen.SETTINGS) { model.openSettings() }
@@ -140,10 +164,11 @@ private fun RailItem(icon: Int, name: String, on: Boolean, click: () -> Unit) =
 private fun Tabs(model: AppModel) {
     val live = model.screen == Screen.LIVE || model.screen == Screen.GROUPS
     Row(Modifier.fillMaxWidth().background(Ink.Bar).navigationBarsPadding().height(72.dp)) {
-        Tab(R.drawable.ic_tv, "Live", live && !model.favoritesOnly, Modifier.weight(1f)) { model.showAll(); model.screen = Screen.LIVE }
-        Tab(R.drawable.ic_star, "Favorites", live && model.favoritesOnly, Modifier.weight(1f)) { model.showAll(); model.favoritesOnly = true; model.screen = Screen.LIVE }
-        Tab(R.drawable.ic_servers, "Servers", model.screen == Screen.SERVERS, Modifier.weight(1f)) { model.openServers() }
-        Tab(R.drawable.ic_settings, "Settings", model.screen == Screen.SETTINGS, Modifier.weight(1f)) { model.openSettings() }
+        Tab(R.drawable.ic_tv, "Live", live, Modifier.weight(1f)) { model.showAll(); model.screen = Screen.LIVE }
+        Tab(R.drawable.ic_movie, "Movies", model.screen == Screen.MOVIES, Modifier.weight(1f)) { model.screen = Screen.MOVIES }
+        Tab(R.drawable.ic_series, "Series", model.screen == Screen.SERIES, Modifier.weight(1f)) { model.screen = Screen.SERIES }
+        Tab(R.drawable.ic_record, "Recordings", model.screen == Screen.RECORDINGS, Modifier.weight(1f)) { model.screen = Screen.RECORDINGS }
+        Tab(R.drawable.ic_settings, "Settings", model.screen == Screen.SETTINGS || model.screen == Screen.SERVERS, Modifier.weight(1f)) { model.openSettings() }
     }
 }
 
@@ -152,6 +177,6 @@ private fun Tab(icon: Int, name: String, on: Boolean, modifier: Modifier, click:
     Tap(click, modifier.fillMaxHeight(), content = if (on) Ink.Focus else Ink.Muted) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Glyph(icon, null)
-            Label(name, 13 to 13)
+            Label(name, 12 to 13, lines = 1)
         }
     }
