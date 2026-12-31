@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.1
+
+**Coming from 3.0 or earlier?** Steadycast has a new app ID, so Android treats it as a separate app and the update button in 3.0 can't install it. You only need to do this once:
+
+1. In the old app, choose **Settings > General > Back up settings**.
+2. Download `steadycast.apk` below and install it. Both apps will be there.
+3. In the new one, choose **Settings > General > Restore a backup**.
+4. Uninstall the old app. That also deletes its recordings, so watch or copy any you want first.
+
+Nothing else has changed. Updates after this one install from inside the app as usual.
+
 ## 3.0
 
 The first public release.

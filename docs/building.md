@@ -18,8 +18,6 @@ You need JDK 17 and the Android SDK (platform 35).
 | `AppModel.kt`, `Store.kt` | App state and encrypted settings |
 | `ui/` | Compose screens for TV and phone |
 
-The package is still called `understudy`, an earlier name. Changing it would make Android treat updates as a different app.
-
 Run the unit tests with `./gradlew testReleaseUnitTest`. Starting the workflow by hand (**Actions > Build APK > Run workflow**) also runs the app on an emulated phone and TV against `ci/fake_server.py`, with one dead server, one that has broken streams and one that works, and saves screenshots.
 
 Instrument Sans is used under the SIL Open Font License (`app/licenses/InstrumentSans-OFL.txt`).

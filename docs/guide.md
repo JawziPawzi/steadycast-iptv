@@ -102,4 +102,4 @@ Set a PIN in **Settings > Parental controls**, then hold OK on a channel or grou
 
 ## Open when the device starts
 
-Turn it on in **Settings > General**. Android 10 and later also need **Display over other apps** for this, and the app takes you there. On Fire TV, which has no such screen, run `adb shell appops set com.iveyc905.understudy SYSTEM_ALERT_WINDOW allow`.
+Turn it on in **Settings > General**. Android 10 and later also need **Display over other apps** for this, and the app takes you there. On Fire TV, which has no such screen, run `adb shell appops set app.steadycast.player SYSTEM_ALERT_WINDOW allow`.
