@@ -18,8 +18,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -27,8 +28,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -143,16 +152,24 @@ fun SettingsScreen(model: AppModel) {
     var at by remember { mutableIntStateOf(if (tv) 0 else -1) }
     if (tv) Row(Modifier.fillMaxSize()) {
         val placed = remember { mutableStateOf(false) }
+        val scope = rememberCoroutineScope()
+        val current = remember { FocusRequester() }
+        val top = remember { FocusRequester() }
+        val list = remember(at) { LazyListState() }
+        // Without this, the remote lands on whichever row happens to be level with the last one.
+        val toItems = { scope.launch { list.scrollToItem(0); withFrameNanos { }; runCatching { top.requestFocus() } }; Unit }
         LazyColumn(Modifier.width(300.dp).fillMaxHeight().background(Ink.Bar).padding(horizontal = 12.dp), contentPadding = PaddingValues(vertical = 32.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item { Label("Settings", 28 to 32, Modifier.padding(start = 14.dp, bottom = 12.dp), FontWeight.SemiBold) }
             itemsIndexed(all) { i, s ->
                 Tap(
-                    { at = i }, Modifier.fillMaxWidth().heightIn(min = 52.dp).then(if (i == at) Modifier.autoFocus(placed) else Modifier),
+                    { at = i; toItems() },
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).onArrow(Key.DirectionRight, toItems)
+                        .then(if (i == at) Modifier.focusRequester(current).autoFocus(placed) else Modifier),
                     if (i == at) Ink.Raised else Ink.Bar, align = Alignment.CenterStart, onFocus = { at = i },
                 ) { Label(s.name, 17 to 19, Modifier.padding(horizontal = 14.dp), if (i == at) FontWeight.SemiBold else FontWeight.Medium) }
             }
         }
-        Items(all[at], Modifier.weight(1f).padding(start = 32.dp, end = 48.dp))
+        Items(all[at], Modifier.weight(1f).padding(start = 32.dp, end = 48.dp).onArrow(Key.DirectionLeft) { runCatching { current.requestFocus() } }, list, top)
     } else if (at < 0) LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentPadding = PaddingValues(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Label("Settings", 32 to 40, Modifier.padding(bottom = 10.dp), FontWeight.SemiBold) }
         itemsIndexed(all) { i, s ->
@@ -164,12 +181,18 @@ fun SettingsScreen(model: AppModel) {
     }
 }
 
+private fun Modifier.onArrow(key: Key, go: () -> Unit) = onPreviewKeyEvent { e ->
+    if (e.key != key) return@onPreviewKeyEvent false
+    if (e.type == KeyEventType.KeyDown) go()
+    true
+}
+
 @Composable
-private fun Items(s: Section, modifier: Modifier) =
-    LazyColumn(modifier.fillMaxHeight(), contentPadding = PaddingValues(vertical = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun Items(s: Section, modifier: Modifier, state: LazyListState = rememberLazyListState(), top: FocusRequester? = null) =
+    LazyColumn(modifier.fillMaxHeight(), state, contentPadding = PaddingValues(vertical = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Label(s.name, 28 to 30, Modifier.padding(bottom = 8.dp), FontWeight.SemiBold) }
-        items(s.items) { x ->
-            Tap(x.press, Modifier.fillMaxWidth().heightIn(min = 60.dp), Ink.Card, align = Alignment.CenterStart) {
+        itemsIndexed(s.items) { i, x ->
+            Tap(x.press, Modifier.fillMaxWidth().heightIn(min = 60.dp).then(if (i == 0 && top != null) Modifier.focusRequester(top) else Modifier), Ink.Card, align = Alignment.CenterStart) {
                 Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Label(x.title, 17 to 19, weight = FontWeight.Medium)
