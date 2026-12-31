@@ -99,6 +99,8 @@ class ButtonsTest : DeviceTest() {
         waitFor("a group from the player") { model.recentOnly && model.screen == Screen.PLAYER }
         press(KeyEvent.KEYCODE_BACK)
         ui { model.showAll() }
+        Thread.sleep(1_000)
+        shot("23b-full-size-again")
         hold(KeyEvent.KEYCODE_DPAD_RIGHT)
         about("Hold Right for the description") { it.channel.name == "Kitchen Table" && it.programme != null }
         shot("24-description")

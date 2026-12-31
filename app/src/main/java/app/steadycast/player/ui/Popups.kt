@@ -160,7 +160,7 @@ private fun PressBody(model: AppModel, p: Popup.Press) {
             if (e.key == Key.Back || code in RESERVED) return@onPreviewKeyEvent false
             if (e.type == KeyEventType.KeyDown) down = code
             else if (down == code) {
-                if (buttonsFor(e) != null || digitOf(e.key) != null) wrong = "${keyName(code)} is already on the list or has a fixed job. Press another."
+                if (buttonsFor(e) != null || digitOf(e.key) != null) wrong = "${buttonsFor(e)?.first?.label ?: "That"} is already on the list or has a fixed job. Press another."
                 else { model.popup = null; p.done(code) }
             }
             true

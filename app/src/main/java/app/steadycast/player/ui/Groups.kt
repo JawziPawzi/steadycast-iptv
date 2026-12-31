@@ -54,7 +54,8 @@ fun GroupsScreen(model: AppModel) {
             itemsIndexed(list, key = { _, g -> g.key }) { i, g ->
                 val off = g.key in hidden
                 Tap(
-                    { model.setHidden(listOf(g.key), !off) },
+                    // Not [off], which is out of date until the screen redraws.
+                    { model.setHidden(listOf(g.key), g.key !in model.config.hiddenGroups) },
                     wide.heightIn(min = 60.dp).then(if (i == 0) Modifier.autoFocus(placed) else Modifier),
                     Ink.Card, if (off) Ink.Muted else Ink.Text, align = Alignment.CenterStart, label = if (off) "Show" else "Hide",
                     onHold = { model.lockGroup(g.key, g.key !in model.config.lockedGroups) },
