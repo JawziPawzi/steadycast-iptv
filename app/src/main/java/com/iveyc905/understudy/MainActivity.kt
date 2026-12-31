@@ -1,9 +1,13 @@
 package com.iveyc905.understudy
 
 import android.app.UiModeManager
+import android.app.PictureInPictureParams
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -18,6 +22,26 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val tv = isTv()
         setContent { AppRoot(model, tv) }
+    }
+
+    /** Starts picture-in-picture, or null where it isn't available. */
+    fun pictureInPicture(): (() -> Unit)? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return null
+        return {
+            val shape = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()
+            // The person can turn this off per app in system settings, and then it throws.
+            if (runCatching { enterPictureInPictureMode(shape) }.getOrDefault(false) == false) model.say("Picture-in-picture is turned off for this app.")
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (model.settings.pipOnHome && model.screen == Screen.PLAYER && model.player.playing) pictureInPicture()?.invoke()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        model.inPip = isInPictureInPictureMode
     }
 
     override fun onStart() {

@@ -11,7 +11,7 @@ import org.junit.Test
 class CoreTest {
     private fun ep(id: String, u: String = "", p: String = "") = Endpoint(id, id, "http://$id", u, p)
     private fun src(vararg e: Endpoint, back: Boolean = true, kind: SourceKind = SourceKind.XTREAM) =
-        Source("s", "Home", kind, "user", "pa ss", "", back, e.toList())
+        Source("s", "Home", kind, "user", "pa ss", "", back, endpoints = e.toList())
 
     /** Pretend servers: hosts in [down] fail, [refuse] rejects the login, [ids] sets a channel id per host. */
     private class Fake(
@@ -26,10 +26,10 @@ class CoreTest {
             val id = ids[host] ?: "7"
             val body = when {
                 "get_live_categories" in url -> """[{"category_id":3,"category_name":"News"}]"""
-                "get_live_streams" in url -> """[{"num":1,"name":"Alpha","stream_id":$id,"category_id":"3","epg_channel_id":null,"extra":{"a":[1]}},{"num":"2","name":"Beta","stream_id":"8","category_id":9}]"""
+                "get_live_streams" in url -> """[{"num":1,"name":"Alpha","stream_id":$id,"category_id":"3","epg_channel_id":null,"tv_archive":1,"tv_archive_duration":"3","stream_icon":"http://l/x.png","extra":{"a":[1]}},{"num":"2","name":"Beta","stream_id":"8","category_id":9}]"""
                 "get_short_epg" in url -> """{"epg_listings":[{"title":"TmV3cw==","description":"","start_timestamp":"100","stop_timestamp":200}]}"""
                 host in refuse -> """{"user_info":{"auth":0}}"""
-                else -> """{"user_info":{"auth":1,"status":"Active","active_cons":"1","max_connections":"2","allowed_output_formats":["m3u8","ts"]},"server_info":{}}"""
+                else -> """{"user_info":{"auth":1,"status":"Active","active_cons":"1","max_connections":"2","allowed_output_formats":["m3u8","ts"]},"server_info":{"timezone":"America/Chicago"}}"""
             }
             return body.byteInputStream()
         }
@@ -135,6 +135,76 @@ class CoreTest {
         assertEquals(listOf("News" to 2, "Kids" to 1, "News" to 1, "" to 1), Groups.of(all).map { it.name to it.count })
         assertEquals(listOf("2", "3", "5"), Groups.visible(all, setOf("a|News")).map { it.name })
         assertEquals(all, Groups.visible(all, emptySet()))
+    }
+
+    @Test fun xtreamCatchUpUsesServerTimeAndFailsOver() {
+        val s = SourceSession(src(ep("a"), ep("b")), Fake())
+        val ch = s.loadChannels()[0]
+        assertEquals(3, ch.catchupDays)
+        assertEquals("http://l/x.png", ch.logo)
+        val start = XmltvParser.time("20261228020000 +0000")
+        val span = Span(start, start + 90 * 60_000)
+        val tried = mutableSetOf<String>()
+        assertEquals("http://a/timeshift/user/pa%20ss/90/2026-12-27:20-00/7.m3u8", s.nextTarget(ch, tried, span)!!.url)
+        assertTrue(s.nextTarget(ch, tried, span)!!.url.startsWith("http://b/timeshift/"))
+    }
+
+    @Test fun formatCanBeForced() {
+        val s = SourceSession(src(ep("a")).copy(output = StreamFormat.TS), Fake())
+        assertTrue(s.nextTarget(s.loadChannels()[0], mutableSetOf())!!.url.endsWith("/7.ts"))
+    }
+
+    @Test fun m3uCatchUp() {
+        val c = M3uParser.parse("""#EXTM3U catchup="append" catchup-source="?s={utc}&d={duration}" catchup-days="2"
+#EXTINF:-1 tvg-logo="http://l/a.png",A
+http://h/a
+#EXTINF:-1 catchup="default" catchup-source="http://h/b-${'$'}{start}-{Y}{m}{d}-{x}.ts",B
+http://h/b
+#EXTINF:-1 catchup="shift",C
+http://h/c?t=1
+""".byteInputStream(), "s").channels
+        val span = Span(1_000_000, 1_060_000)
+        assertEquals("http://h/a?s=1000&d=60", Archive.m3uUrl(c[0], span, 2_000_000))
+        assertEquals("http://h/b-1000-19700101-{x}.ts", Archive.m3uUrl(c[1], span, 2_000_000))
+        assertEquals("http://h/c?t=1&utc=1000&lutc=2000", Archive.m3uUrl(c[2], span, 2_000_000))
+        assertEquals("http://l/a.png", c[0].logo)
+        val now = 10 * 86_400_000L
+        assertTrue(Archive.available(c[0], Programme(now - 86_400_000, now, "x"), now))
+        assertFalse(Archive.available(c[0], Programme(now - 3 * 86_400_000L, now, "x"), now))
+        assertFalse(Archive.available(c[0], Programme(now + 1, now + 2, "x"), now))
+    }
+
+    @Test fun lineup() {
+        fun c(k: String, n: Int, g: String = "G") = Channel(key = "s|$k", sourceId = "s", number = n, name = k, category = g)
+        val all = listOf(c("b", 3), c("A", 2), c("c", 1, "H"))
+        assertEquals(listOf("A", "b", "c"), Lineup.build(all, emptySet(), emptySet(), SortBy.NAME).map { it.name })
+        assertEquals(listOf("c", "A"), Lineup.build(all, emptySet(), setOf("s|b"), SortBy.NUMBER).map { it.name })
+        assertEquals(listOf("b", "A"), Lineup.build(all, setOf("s|H"), emptySet(), SortBy.PLAYLIST).map { it.name })
+        assertEquals(listOf("b", "Mine", "c"), Lineup.rename(all, mapOf("s|A" to "Mine")).map { it.name })
+        assertEquals(emptySet<String>(), Lineup.newGroups(setOf("s|G"), setOf("t|G"), "s"))
+        assertEquals(setOf("s|H"), Lineup.newGroups(setOf("s|G", "s|H"), setOf("s|G"), "s"))
+    }
+
+    @Test fun frameRates() {
+        val tv = listOf(23.976f, 24f, 50f, 59.94f, 60f)
+        assertEquals(50f, FrameRate.best(25f, tv)); assertEquals(24f, FrameRate.best(24f, tv))
+        assertEquals(59.94f, FrameRate.best(29.97f, tv)); assertNull(FrameRate.best(-1f, tv)); assertNull(FrameRate.best(25f, listOf(60f)))
+    }
+
+    @Test fun backupNeedsItsPassword() {
+        val sealed = Backup.seal("secret login".toByteArray(), "right")
+        assertFalse(String(sealed, Charsets.ISO_8859_1).contains("login"))
+        assertEquals("secret login", String(Backup.open(sealed, "right")!!))
+        assertNull(Backup.open(sealed, "wrong")); assertNull(Backup.open("junk".toByteArray(), "right"))
+    }
+
+    @Test fun settingsSurviveSavingAndUpgrades() {
+        val g = com.google.gson.Gson()
+        val s = Settings(remote = mapOf(RemoteButton.LEFT to PlayerAction.GUIDE), theme = ThemeName.NAVY)
+        assertEquals(s, g.fromJson(g.toJson(s), Settings::class.java))
+        val old = g.fromJson("{\"guideHours\":3}", Settings::class.java)
+        assertEquals(Settings(guideHours = 3), old)
+        assertEquals(PlayerAction.CHANNELS, old.action(RemoteButton.LEFT)); assertEquals(PlayerAction.GUIDE, s.action(RemoteButton.LEFT))
     }
 
     @Test fun urls() {

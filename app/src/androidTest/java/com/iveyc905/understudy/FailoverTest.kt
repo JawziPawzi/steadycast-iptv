@@ -1,6 +1,7 @@
 package com.iveyc905.understudy
 
 import android.graphics.Bitmap
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
@@ -9,10 +10,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.iveyc905.understudy.core.Endpoint
 import com.iveyc905.understudy.core.Health
+import com.iveyc905.understudy.core.Programme
+import com.iveyc905.understudy.core.Size
 import com.iveyc905.understudy.core.Source
+import com.iveyc905.understudy.core.ThemeName
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -82,8 +87,105 @@ class FailoverTest {
             assertTrue("Playback should continue in full screen", model.player.playing)
             shot("3-full-screen")
 
-            scenario.onActivity { model.zap(1) }
-            waitFor("next channel") { model.player.channel?.name == "Field Sports" && model.player.playing }
+            fun press(code: Int) { keys.sendKeyDownUpSync(code); Thread.sleep(700) }
+            fun hold(code: Int) {
+                val t = SystemClock.uptimeMillis()
+                keys.sendKeySync(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
+                for (n in 1..3) { Thread.sleep(200); keys.sendKeySync(KeyEvent(t, SystemClock.uptimeMillis(), KeyEvent.ACTION_DOWN, code, n)) }
+                keys.sendKeySync(KeyEvent(t, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, code, 0))
+                Thread.sleep(1_000)
+            }
+            if (tv) {
+                Thread.sleep(4_000) // Let the banner go.
+                press(KeyEvent.KEYCODE_DPAD_UP)
+                waitFor("Up to change channel") { model.player.channel?.name == "Field Sports" && model.player.playing }
+                press(KeyEvent.KEYCODE_DPAD_RIGHT)
+                waitFor("Right to go to the last channel") { model.player.channel?.name == "Harbor 5" && model.player.playing }
+                press(KeyEvent.KEYCODE_DPAD_CENTER)
+                shot("3b-controls")
+                assertTrue("OK shouldn't pause", model.player.playing)
+                press(KeyEvent.KEYCODE_BACK)
+                waitFor("Back closes controls only") { model.screen == Screen.PLAYER }
+                press(KeyEvent.KEYCODE_DPAD_LEFT)
+                Thread.sleep(1_500)
+                shot("3c-channel-list")
+                press(KeyEvent.KEYCODE_DPAD_DOWN)
+                press(KeyEvent.KEYCODE_DPAD_CENTER)
+                waitFor("choosing from the channel list") { model.player.channel?.name == "Field Sports" && model.player.playing }
+                hold(KeyEvent.KEYCODE_DPAD_CENTER)
+                waitFor("Hold OK for the menu") { model.popup is Popup.Choose }
+                shot("3d-menu")
+                press(KeyEvent.KEYCODE_BACK)
+                waitFor("menu to close") { model.popup == null && model.screen == Screen.PLAYER }
+                press(KeyEvent.KEYCODE_4)
+                waitFor("channel number") { model.player.channel?.name == "Kitchen Table" && model.player.playing }
+            } else {
+                scenario.onActivity { model.zap(1) }
+                waitFor("next channel") { model.player.channel?.name == "Field Sports" && model.player.playing }
+            }
+
+            // Catch-up
+            val harbor = model.channels[1]
+            assertTrue("Channel should have catch-up", harbor.catchupDays > 0)
+            scenario.onActivity { model.popup = Popup.Programs(harbor) }
+            Thread.sleep(4_000)
+            shot("3e-programs")
+            scenario.onActivity {
+                model.popup = null
+                model.playProgramme(harbor, Programme(System.currentTimeMillis() - 7_200_000, System.currentTimeMillis() - 3_600_000, "Earlier show"))
+            }
+            waitFor("catch-up") { model.player.archive != null && model.player.playing }
+            scenario.onActivity { model.player.goLive() }
+            waitFor("return to live") { model.player.archive == null && model.player.playing }
+
+            // Locks
+            scenario.onActivity { model.setPin("1234"); model.lockNow(); model.lockChannel(model.channels[3], true) }
+            waitFor("PIN prompt") { model.popup is Popup.Ask }
+            scenario.onActivity {
+                val ask = model.popup as Popup.Ask
+                assertNotNull("Wrong PIN must be refused", ask.done("9999"))
+                assertNull(ask.done("1234"))
+                model.popup = null
+                model.lockNow()
+                model.play(model.channels[3])
+                assertEquals("Locked channel must not play", "Harbor 5", model.player.channel?.name)
+                model.popup = null
+                model.setPin("")
+            }
+
+            // Settings that rebuild the player shouldn't stop playback.
+            scenario.onActivity { model.change(model.settings.copy(buffer = Size.LARGE, theme = ThemeName.NAVY, guideHours = 3)) }
+            waitFor("playback after a settings change") { model.player.playing }
+
+            if (tv) {
+                scenario.onActivity { model.screen = Screen.LIVE }
+                Thread.sleep(3_000)
+                shot("3f-guide-navy")
+                press(KeyEvent.KEYCODE_DPAD_LEFT)
+                waitFor("Left to open groups") { model.groupsOpen }
+                shot("3g-groups-panel")
+                press(KeyEvent.KEYCODE_DPAD_DOWN)
+                press(KeyEvent.KEYCODE_DPAD_CENTER)
+                waitFor("Favorites from the groups panel") { model.favoritesOnly && !model.groupsOpen }
+                scenario.onActivity { model.showAll() }
+                Thread.sleep(1_500)
+                hold(KeyEvent.KEYCODE_DPAD_CENTER)
+                waitFor("Hold OK for channel options") { model.popup is Popup.Choose }
+                shot("3h-channel-options")
+                press(KeyEvent.KEYCODE_BACK)
+            }
+            scenario.onActivity { model.screen = Screen.SETTINGS }
+            Thread.sleep(2_000)
+            shot("3i-settings")
+            if (tv) {
+                press(KeyEvent.KEYCODE_DPAD_DOWN); press(KeyEvent.KEYCODE_DPAD_DOWN); press(KeyEvent.KEYCODE_DPAD_RIGHT)
+                press(KeyEvent.KEYCODE_DPAD_CENTER)
+                waitFor("a setting's choices") { (model.popup as? Popup.Choose)?.title == "Hours shown" }
+                shot("3j-setting-choice")
+                press(KeyEvent.KEYCODE_DPAD_UP); press(KeyEvent.KEYCODE_DPAD_CENTER)
+                waitFor("the setting to change") { model.settings.guideHours == 2 && model.popup == null }
+            }
+            waitFor("settings to be saved") { Store(app).load()!!.settings == model.settings }
 
             scenario.onActivity { model.screen = Screen.SERVERS }
             Thread.sleep(3_000)

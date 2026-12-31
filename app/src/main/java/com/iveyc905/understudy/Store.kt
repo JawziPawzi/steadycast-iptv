@@ -5,6 +5,8 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import com.google.gson.Gson
+import com.iveyc905.understudy.core.Reminder
+import com.iveyc905.understudy.core.Settings
 import com.iveyc905.understudy.core.Source
 import java.io.File
 import java.security.KeyStore
@@ -18,6 +20,16 @@ data class AppConfig(
     val favorites: Set<String> = emptySet(),
     val lastChannel: String = "",
     val hiddenGroups: Set<String> = emptySet(),
+    val hiddenChannels: Set<String> = emptySet(),
+    val knownGroups: Set<String> = emptySet(),
+    val lockedGroups: Set<String> = emptySet(),
+    val lockedChannels: Set<String> = emptySet(),
+    val names: Map<String, String> = emptyMap(),
+    val guideShifts: Map<String, Int> = emptyMap(),
+    val history: List<String> = emptyList(),
+    val reminders: List<Reminder> = emptyList(),
+    val pin: String = "",
+    val settings: Settings = Settings(),
 )
 
 /** Settings on this device only, encrypted with a key held by the Android Keystore. */
@@ -32,17 +44,20 @@ class Store(context: Context) {
             val bytes = file.readFully()
             val cipher = Cipher.getInstance(CIPHER)
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, IV))
-            gson.fromJson(String(cipher.doFinal(bytes, IV, bytes.size - IV), Charsets.UTF_8), AppConfig::class.java)
+            fromJson(cipher.doFinal(bytes, IV, bytes.size - IV))
         } catch (e: Exception) {
             null
         }
     }
 
+    fun toJson(config: AppConfig) = gson.toJson(config).toByteArray(Charsets.UTF_8)
+    fun fromJson(json: ByteArray): AppConfig = gson.fromJson(String(json, Charsets.UTF_8), AppConfig::class.java)
+
     @Synchronized
     fun save(config: AppConfig) {
         val cipher = Cipher.getInstance(CIPHER)
         cipher.init(Cipher.ENCRYPT_MODE, key())
-        val body = cipher.doFinal(gson.toJson(config).toByteArray(Charsets.UTF_8))
+        val body = cipher.doFinal(toJson(config))
         val out = file.startWrite()
         try {
             out.write(cipher.iv)

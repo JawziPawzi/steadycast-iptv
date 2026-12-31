@@ -14,6 +14,7 @@ class XtreamClient(private val fetcher: Fetcher) {
         var active: Int? = null
         var max: Int? = null
         val formats = ArrayList<String>()
+        var zone = ""
         read(api(base, user, pass, "")) { r ->
             r.obj { name ->
                 if (name == "user_info" && r.peek() == JsonToken.BEGIN_OBJECT) r.obj { f ->
@@ -26,12 +27,14 @@ class XtreamClient(private val fetcher: Fetcher) {
                             if (r.peek() == JsonToken.BEGIN_ARRAY) r.arr { r.text()?.let { formats += it } } else r.skipValue()
                         else -> r.skipValue()
                     }
+                } else if (name == "server_info" && r.peek() == JsonToken.BEGIN_OBJECT) r.obj { f ->
+                    if (f == "timezone") zone = r.text().orEmpty() else r.skipValue()
                 } else r.skipValue()
             }
         }
         if (auth == null && status.isEmpty()) throw IOException("Server didn't answer like an Xtream server")
         val ok = auth != "0" && auth != "false" && (status.isEmpty() || status.equals("Active", true))
-        return AccountInfo(ok, status, active, max, formats)
+        return AccountInfo(ok, status, active, max, formats, zone)
     }
 
     fun liveChannels(base: String, user: String, pass: String, sourceId: String): List<Channel> {
@@ -58,6 +61,9 @@ class XtreamClient(private val fetcher: Fetcher) {
                 var id = ""
                 var cat = ""
                 var epg = ""
+                var logo = ""
+                var archive = false
+                var days = 0
                 r.obj { f ->
                     when (f) {
                         "num" -> num = r.text().orEmpty()
@@ -65,6 +71,9 @@ class XtreamClient(private val fetcher: Fetcher) {
                         "stream_id" -> id = r.text().orEmpty()
                         "category_id" -> cat = r.text().orEmpty()
                         "epg_channel_id" -> epg = r.text().orEmpty()
+                        "stream_icon" -> logo = r.text().orEmpty()
+                        "tv_archive" -> archive = r.text() == "1"
+                        "tv_archive_duration" -> days = r.text()?.toIntOrNull() ?: 0
                         else -> r.skipValue()
                     }
                 }
@@ -72,6 +81,7 @@ class XtreamClient(private val fetcher: Fetcher) {
                     out += Channel(
                         sourceId = sourceId, number = num.toIntOrNull() ?: (out.size + 1), name = name,
                         category = categories[cat].orEmpty(), streamId = id, epgId = epg,
+                        logo = logo, catchupDays = if (archive) maxOf(days, 1) else 0,
                     )
                 }
             }
@@ -79,9 +89,19 @@ class XtreamClient(private val fetcher: Fetcher) {
         return assignKeys(out)
     }
 
-    fun shortEpg(base: String, user: String, pass: String, streamId: String, limit: Int = 12): List<Programme> {
+    fun shortEpg(base: String, user: String, pass: String, streamId: String, limit: Int = 24) =
+        listings(api(base, user, pass, "get_short_epg") + "&stream_id=${enc(streamId)}&limit=$limit")
+
+    /** Past and upcoming programmes for one channel. */
+    fun fullEpg(base: String, user: String, pass: String, streamId: String) =
+        listings(api(base, user, pass, "get_simple_data_table") + "&stream_id=${enc(streamId)}")
+
+    fun archiveUrl(base: String, user: String, pass: String, streamId: String, span: Span, zone: String, hls: Boolean) =
+        "$base/timeshift/${enc(user)}/${enc(pass)}/${span.minutes}/${Archive.xtreamStart(span.start, zone)}/${enc(streamId)}.${if (hls) "m3u8" else "ts"}"
+
+    private fun listings(url: String): List<Programme> {
         val out = ArrayList<Programme>()
-        read(api(base, user, pass, "get_short_epg") + "&stream_id=${enc(streamId)}&limit=$limit") { r ->
+        read(url) { r ->
             r.obj { name ->
                 if (name == "epg_listings" && r.peek() == JsonToken.BEGIN_ARRAY) r.arr {
                     var title = ""

@@ -52,7 +52,7 @@ class HttpFetcher(
     }
 
     companion object {
-        const val USER_AGENT = "Understudy/1.0"
+        const val USER_AGENT = "Steadycast/2.0"
     }
 }
 

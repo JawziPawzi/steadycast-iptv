@@ -1,6 +1,4 @@
-# Understudy
-
-Named for the stand-in who goes on when the lead can't.
+# Steadycast
 
 A live TV player for Android phones, Android TV and Fire TV. You add your own Xtream login or M3U playlist, plus as many backup servers as you like. If one stops responding, the app moves to the next.
 
@@ -17,7 +15,7 @@ No servers, channels or playlists are included. Use it with sources you have the
 
 ## Get the APK
 
-Every push to `main` builds one. Open **Actions**, pick the latest **Build APK** run, and download `understudy` under Artifacts.
+Every push to `main` builds one. Open **Actions**, pick the latest **Build APK** run, and download `steadycast` under Artifacts.
 
 To install: unzip it, then open the APK on a phone, or run `adb install app-release.apk` for a TV.
 
@@ -38,16 +36,30 @@ Choose **Groups** in the guide to show or hide a provider's channel groups. Hidd
 
 ## Remote
 
-| Where | Button | Does |
+| Button | Guide | Full screen (can be changed in Settings, Remote) |
 |---|---|---|
-| Guide | OK | Preview the channel; press again for full screen |
-| Full screen | Up / Down | Next or previous channel |
-| Full screen | OK | Show what's on |
-| Full screen | Back | Return to the guide |
+| OK | Preview, then full screen | Info and controls |
+| Hold OK | Channel options | Menu |
+| Left | Earlier, then the groups panel | Channel list |
+| Right | Later | Last watched channel |
+| Up / Down | Move | Next / previous channel |
+| Hold Up / Down | Scroll | Recent channels / search |
+| Hold Left / Right | Scroll | TV guide / program list |
+| Numbers | | Go to a channel number |
+| Rewind / fast forward | | Skip, in catch-up |
+| Back | Press twice to exit | Return to the guide |
+
+## Catch-up
+
+Works where the provider keeps past programs: Xtream servers that mark a channel as archived, and M3U playlists with `catchup` tags (`default`, `append`, `shift`). Channels that have it show a clock icon. It fails over between servers like live TV does.
+
+## Locks
+
+Set a PIN in **Settings > Parental controls**, then hold OK on a channel or group to lock it. This keeps children out of channels; it isn't protection against someone with access to the device's files or adb.
 
 ## Privacy
 
-Logins are encrypted on the device with an Android Keystore key and left out of backups. There are no ads, analytics or trackers, and the only permission is internet access. Many providers use plain `http`, which sends your login unencrypted; the app says so when you add one.
+Logins are encrypted on the device with an Android Keystore key and left out of backups. There are no ads, analytics or trackers, and the only permission is internet access. Channel logos load from the addresses in your playlist. Many providers use plain `http`, which sends your login unencrypted; the app says so when you add one.
 
 ## Code
 
@@ -58,10 +70,12 @@ Logins are encrypted on the device with an Android Keystore key and left out of 
 | `AppModel.kt`, `Store.kt` | App state and encrypted settings |
 | `ui/` | Compose screens for TV and phone |
 
+The package is still called `understudy`, an earlier name. Changing it would make Android treat updates as a different app.
+
 Run the unit tests with `./gradlew testReleaseUnitTest`. Starting the workflow by hand (**Actions > Build APK > Run workflow**) also runs the app on an emulated phone and TV against `ci/fake_server.py`, with one dead server, one that has broken streams and one that works, and saves screenshots.
 
 ## Not built yet
 
-Movies, series, catch-up and recording.
+Movies, series, recording, pausing live TV, multiview, starting on boot, custom groups and manual channel order.
 
 Instrument Sans is used under the SIL Open Font License (`FONT-LICENSE.txt`).

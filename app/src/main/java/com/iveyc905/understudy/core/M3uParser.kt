@@ -12,6 +12,7 @@ object M3uParser {
         var epg = ""
         var info: String? = null
         var group = ""
+        var header = emptyMap<String, String>()
         var sawContent = false
         input.bufferedReader(Charsets.UTF_8).useLines { lines ->
             for (rawLine in lines) {
@@ -21,6 +22,7 @@ object M3uParser {
                     line.startsWith("#EXTM3U", true) -> {
                         sawContent = true
                         val a = attrs(line)
+                        header = a
                         epg = (a["url-tvg"] ?: a["x-tvg-url"] ?: "").substringBefore(',').trim()
                     }
                     line.startsWith("#EXTINF", true) -> { sawContent = true; info = line }
@@ -31,6 +33,8 @@ object M3uParser {
                         if (i != null) {
                             val a = attrs(i)
                             val name = displayName(i).ifEmpty { a["tvg-name"].orEmpty() }
+                            val catchup = a["catchup"] ?: a["catchup-type"] ?: header["catchup"].orEmpty()
+                            val days = (a["catchup-days"] ?: a["tvg-rec"] ?: header["catchup-days"])?.toIntOrNull()
                             if (name.isNotEmpty()) {
                                 out += Channel(
                                     sourceId = sourceId,
@@ -39,6 +43,10 @@ object M3uParser {
                                     category = a["group-title"]?.takeIf { it.isNotBlank() } ?: group,
                                     directUrl = line,
                                     epgId = a["tvg-id"].orEmpty().ifEmpty { a["tvg-name"].orEmpty() },
+                                    logo = a["tvg-logo"].orEmpty(),
+                                    catchup = catchup,
+                                    catchupSource = a["catchup-source"] ?: header["catchup-source"].orEmpty(),
+                                    catchupDays = days ?: if (catchup.isNotEmpty()) 1 else 0,
                                 )
                             }
                         }

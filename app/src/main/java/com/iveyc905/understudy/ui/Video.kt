@@ -47,12 +47,13 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.iveyc905.understudy.AppModel
 import com.iveyc905.understudy.PlayerController
 import com.iveyc905.understudy.R
 import com.iveyc905.understudy.Screen
-import com.iveyc905.understudy.core.GuideLayout
+import com.iveyc905.understudy.core.Picture
 import kotlinx.coroutines.delay
 
 /**
@@ -62,8 +63,12 @@ import kotlinx.coroutines.delay
 fun Modifier.autoFocus(done: MutableState<Boolean>? = null): Modifier = composed {
     val requester = remember { FocusRequester() }
     val tv = LocalIsTv.current
-    LaunchedEffect(Unit) {
-        if (tv && done?.value != true) {
+    val wanted = done?.value != true
+    LaunchedEffect(wanted) {
+        if (tv && wanted) {
+            runCatching { requester.requestFocus() }
+            // A new window can take a moment to accept focus.
+            delay(80)
             runCatching { requester.requestFocus() }
             done?.value = true
         }
@@ -73,7 +78,8 @@ fun Modifier.autoFocus(done: MutableState<Boolean>? = null): Modifier = composed
 
 @OptIn(UnstableApi::class)
 @Composable
-fun VideoSurface(controller: PlayerController, modifier: Modifier = Modifier, focusRetry: Boolean = false) {
+fun VideoSurface(model: AppModel, modifier: Modifier = Modifier, focusRetry: Boolean = false) {
+    val controller = model.player
     Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
         AndroidView(
             factory = { context ->
@@ -83,10 +89,17 @@ fun VideoSurface(controller: PlayerController, modifier: Modifier = Modifier, fo
                     isFocusable = false
                     descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
-                    player = controller.player
                 }
             },
             modifier = Modifier.fillMaxSize(),
+            update = {
+                it.player = controller.player
+                it.resizeMode = when (model.settings.picture) {
+                    Picture.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    Picture.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    Picture.STRETCH -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                }
+            },
             onRelease = { it.player = null },
         )
         val error = controller.error
@@ -104,64 +117,7 @@ fun VideoSurface(controller: PlayerController, modifier: Modifier = Modifier, fo
 @Composable
 fun NoticeBar(text: String, modifier: Modifier = Modifier) {
     Box(modifier.background(Ink.Notice, RoundedCornerShape(10.dp)).padding(horizontal = 14.dp, vertical = 9.dp)) {
-        Label(text, 14 to 17, color = Color(0xFFCFE9E4))
-    }
-}
-
-@Composable
-fun FullPlayer(model: AppModel) {
-    val tv = LocalIsTv.current
-    val controller = model.player
-    var pokes by remember { mutableIntStateOf(0) }
-    var info by remember { mutableStateOf(true) }
-    LaunchedEffect(pokes, controller.channel?.key) {
-        info = true
-        delay(4_000)
-        info = false
-    }
-    if (!tv) Immersive()
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(controller.error) { if (controller.error == null) runCatching { focus.requestFocus() } }
-    Box(
-        Modifier.fillMaxSize()
-            .focusRequester(focus)
-            .onKeyEvent { e ->
-                if (controller.error != null) return@onKeyEvent false
-                val step = when (e.key) {
-                    Key.DirectionUp, Key.ChannelUp -> 1
-                    Key.DirectionDown, Key.ChannelDown -> -1
-                    else -> 0
-                }
-                val handled = step != 0 || e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.MediaPlayPause
-                if (handled && e.type == KeyEventType.KeyDown) when {
-                    step != 0 -> model.zap(step)
-                    e.key == Key.MediaPlayPause -> controller.togglePlay()
-                    else -> pokes++
-                }
-                handled
-            }
-            .focusable()
-            .pointerInput(Unit) { detectTapGestures { pokes++ } },
-    ) {
-        VideoSurface(controller, Modifier.fillMaxSize(), focusRetry = true)
-        controller.notice?.let { NoticeBar(it, Modifier.align(Alignment.TopCenter).padding(top = 32.dp)) }
-        val c = controller.channel
-        if (info && c != null) {
-            val now = model.epg[c.key]?.let { GuideLayout.current(it, model.now) }
-            Row(
-                Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0xCC0E1416)).padding(horizontal = 48.dp, vertical = 24.dp),
-                Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
-                    Label(now?.title ?: c.name, 20 to 30, weight = FontWeight.SemiBold, lines = 1)
-                    Label(if (now != null) "${c.name}, ${minutesLeft(now, model.now)}" else "Live", 15 to 19, color = Ink.Muted, lines = 1)
-                }
-                if (!tv) {
-                    PlayButton(controller)
-                    Tap({ model.screen = Screen.LIVE }, Modifier.size(48.dp), Ink.Raised) { Glyph(R.drawable.ic_back, "Leave full screen") }
-                }
-            }
-        }
+        Label(text, 14 to 17, color = Ink.Text)
     }
 }
 
@@ -172,7 +128,7 @@ fun PlayButton(controller: PlayerController) =
     }
 
 @Composable
-private fun Immersive() {
+fun Immersive() {
     val activity = LocalContext.current as? Activity ?: return
     DisposableEffect(activity) {
         val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)

@@ -38,12 +38,14 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.iveyc905.understudy.AppModel
 import com.iveyc905.understudy.EditTarget
+import com.iveyc905.understudy.Popup
 import com.iveyc905.understudy.Screen
 import com.iveyc905.understudy.core.Endpoint
 import com.iveyc905.understudy.core.EndpointStatus
 import com.iveyc905.understudy.core.Health
 import com.iveyc905.understudy.core.Source
 import com.iveyc905.understudy.core.SourceKind
+import com.iveyc905.understudy.core.StreamFormat
 import com.iveyc905.understudy.core.UrlCheck
 import com.iveyc905.understudy.core.checkServerUrl
 import java.util.UUID
@@ -72,6 +74,15 @@ private fun Toggle(text: String, on: Boolean, modifier: Modifier = Modifier, cha
         Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Label(text, 16 to 18, Modifier.weight(1f))
             Label(if (on) "On" else "Off", 16 to 18, weight = FontWeight.SemiBold)
+        }
+    }
+
+@Composable
+private fun Pick(text: String, value: String, click: () -> Unit) =
+    Tap(click, Modifier.fillMaxWidth().heightIn(min = 56.dp), Ink.Card, align = Alignment.CenterStart) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Label(text, 16 to 18, Modifier.weight(1f))
+            Label(value, 16 to 18, weight = FontWeight.SemiBold)
         }
     }
 
@@ -114,6 +125,10 @@ fun ServersScreen(model: AppModel) {
                 if (s.endpoints.size > 1) {
                     Toggle("Return to ${s.endpoints[0].name} when it recovers", s.returnToPrimary) { model.saveSource(s.copy(returnToPrimary = it)) }
                 }
+                if (s.kind == SourceKind.XTREAM) Pick("Stream format", s.output.label) {
+                    model.popup = Popup.Choose("Stream format", StreamFormat.entries.map { f -> Popup.Option(f.label, selected = f == s.output) { model.saveSource(s.copy(output = f)) } }, "Try another one if channels won't start.")
+                }
+                Pick("Shift guide times", shiftText(s.guideShiftMinutes)) { model.chooseShift(s.guideShiftMinutes) { model.saveSource(s.copy(guideShiftMinutes = it)) } }
                 Action("Add a backup to ${s.name}") { model.editTarget = EditTarget(s.id); model.screen = Screen.EDIT }
             }
             Action("Add another source", Modifier.padding(top = 14.dp)) { model.editTarget = EditTarget(); model.screen = Screen.EDIT }

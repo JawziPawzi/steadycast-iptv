@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.iveyc905.understudy.AppModel
+import com.iveyc905.understudy.R
 import com.iveyc905.understudy.Screen
 import com.iveyc905.understudy.core.Group
 import com.iveyc905.understudy.core.Groups
@@ -41,7 +42,7 @@ fun GroupsScreen(model: AppModel) {
     ) {
         val wide = Modifier.widthIn(max = 860.dp).fillMaxWidth()
         Label("Groups", 32 to 40, weight = FontWeight.SemiBold)
-        Label("${all.count { it.key !in hidden }} of ${all.size} shown. Hidden groups stay out of the guide, search and channel up/down.", 16 to 19, wide, color = Ink.Muted)
+        Label("${all.count { it.key !in hidden }} of ${all.size} shown. Hidden groups stay out of the guide, search and channel up/down. Hold OK on a group to lock it.", 16 to 19, wide, color = Ink.Muted)
         Field(find, { find = it }, "Find a group", wide)
         Row(wide, Arrangement.spacedBy(10.dp)) {
             Action(if (filtered) "Hide these" else "Hide all", Modifier.weight(1f)) { model.setHidden(list.map { it.key }, true) }
@@ -56,6 +57,7 @@ fun GroupsScreen(model: AppModel) {
                     { model.setHidden(listOf(g.key), !off) },
                     wide.heightIn(min = 60.dp).then(if (i == 0) Modifier.autoFocus(placed) else Modifier),
                     Ink.Card, if (off) Ink.Muted else Ink.Text, align = Alignment.CenterStart, label = if (off) "Show" else "Hide",
+                    onHold = { model.lockGroup(g.key, g.key !in model.config.lockedGroups) },
                 ) {
                     Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -64,6 +66,7 @@ fun GroupsScreen(model: AppModel) {
                             val from = if (model.config.sources.size > 1) model.source(g.sourceId)?.name?.let { ", $it" }.orEmpty() else ""
                             Label(count + from, 14 to 16, lines = 1)
                         }
+                        if (g.key in model.config.lockedGroups) Glyph(R.drawable.ic_lock, "Locked", 20.dp)
                         Label(if (off) "Hidden" else "Shown", 15 to 18, weight = FontWeight.SemiBold)
                     }
                 }

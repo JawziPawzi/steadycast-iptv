@@ -1,5 +1,6 @@
 package com.iveyc905.understudy.ui
 
+import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +20,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -29,6 +35,7 @@ import com.iveyc905.understudy.AppModel
 import com.iveyc905.understudy.EditTarget
 import com.iveyc905.understudy.R
 import com.iveyc905.understudy.Screen
+import com.iveyc905.understudy.core.ClockStyle
 
 @Composable
 fun AppRoot(model: AppModel, tv: Boolean) {
@@ -37,8 +44,24 @@ fun AppRoot(model: AppModel, tv: Boolean) {
     val density = if (tv) Density(LocalContext.current.resources.displayMetrics.widthPixels / 1280f, 1f) else base
     CompositionLocalProvider(LocalDensity provides density) {
         AppTheme(tv) {
-            BackHandler(model.screen != Screen.LIVE) {
-                model.screen = if (model.screen == Screen.EDIT && model.config.sources.isNotEmpty()) Screen.SERVERS else Screen.LIVE
+            LaunchedEffect(model.settings) {
+                Ink.use(model.settings)
+                clockPattern = when (model.settings.clock) {
+                    ClockStyle.SYSTEM -> null
+                    ClockStyle.TWELVE -> "h:mm a"
+                    ClockStyle.TWENTY_FOUR -> "HH:mm"
+                }
+            }
+            val activity = LocalContext.current as? Activity
+            var leaving by remember { mutableLongStateOf(0L) }
+            BackHandler(model.screen != Screen.LIVE || (tv && model.settings.confirmExit)) {
+                val t = System.currentTimeMillis()
+                when {
+                    model.screen == Screen.EDIT && model.config.sources.isNotEmpty() -> model.screen = Screen.SERVERS
+                    model.screen != Screen.LIVE -> model.screen = Screen.LIVE
+                    t - leaving < 3_000 -> activity?.finish()
+                    else -> { leaving = t; model.say("Press Back again to exit.") }
+                }
             }
             Box(Modifier.fillMaxSize().background(Ink.Ground)) {
                 when {
@@ -54,6 +77,10 @@ fun AppRoot(model: AppModel, tv: Boolean) {
                         Tabs(model)
                     }
                 }
+                if (!model.inPip) {
+                    model.flash?.let { NoticeBar(it, Modifier.align(Alignment.BottomCenter).padding(bottom = if (tv) 48.dp else 110.dp)) }
+                    PopupHost(model)
+                }
             }
         }
     }
@@ -63,9 +90,11 @@ private fun Modifier.safe(tv: Boolean) = if (tv) this else this.statusBarsPaddin
 
 @Composable
 private fun Page(model: AppModel) = when {
-    model.config.sources.isEmpty() -> Welcome(model)
+    model.config.sources.isEmpty() && model.screen != Screen.SETTINGS -> Welcome(model)
     model.screen == Screen.SERVERS -> ServersScreen(model)
     model.screen == Screen.GROUPS -> GroupsScreen(model)
+    model.screen == Screen.SETTINGS -> SettingsScreen(model)
+    model.screen == Screen.SEARCH -> SearchScreen(model)
     LocalIsTv.current -> TvLive(model)
     else -> PhoneLive(model)
 }
@@ -94,10 +123,12 @@ private fun Rail(model: AppModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        RailItem(R.drawable.ic_tv, "Live TV", live && !model.favoritesOnly) { model.favoritesOnly = false; model.screen = Screen.LIVE }
-        RailItem(R.drawable.ic_star, "Favorites", live && model.favoritesOnly) { model.favoritesOnly = true; model.screen = Screen.LIVE }
+        RailItem(R.drawable.ic_search, "Search", model.screen == Screen.SEARCH) { model.screen = Screen.SEARCH }
+        RailItem(R.drawable.ic_tv, "TV guide", live && !model.favoritesOnly) { model.showAll(); model.screen = Screen.LIVE }
+        RailItem(R.drawable.ic_star, "Favorites", live && model.favoritesOnly) { model.showAll(); model.favoritesOnly = true; model.screen = Screen.LIVE }
         Spacer(Modifier.weight(1f))
-        RailItem(R.drawable.ic_servers, "Servers", model.screen == Screen.SERVERS) { model.screen = Screen.SERVERS }
+        RailItem(R.drawable.ic_servers, "Servers", model.screen == Screen.SERVERS) { model.openServers() }
+        RailItem(R.drawable.ic_settings, "Settings", model.screen == Screen.SETTINGS) { model.openSettings() }
     }
 }
 
@@ -109,9 +140,10 @@ private fun RailItem(icon: Int, name: String, on: Boolean, click: () -> Unit) =
 private fun Tabs(model: AppModel) {
     val live = model.screen == Screen.LIVE || model.screen == Screen.GROUPS
     Row(Modifier.fillMaxWidth().background(Ink.Bar).navigationBarsPadding().height(72.dp)) {
-        Tab(R.drawable.ic_tv, "Live", live && !model.favoritesOnly, Modifier.weight(1f)) { model.favoritesOnly = false; model.screen = Screen.LIVE }
-        Tab(R.drawable.ic_star, "Favorites", live && model.favoritesOnly, Modifier.weight(1f)) { model.favoritesOnly = true; model.screen = Screen.LIVE }
-        Tab(R.drawable.ic_servers, "Servers", model.screen == Screen.SERVERS, Modifier.weight(1f)) { model.screen = Screen.SERVERS }
+        Tab(R.drawable.ic_tv, "Live", live && !model.favoritesOnly, Modifier.weight(1f)) { model.showAll(); model.screen = Screen.LIVE }
+        Tab(R.drawable.ic_star, "Favorites", live && model.favoritesOnly, Modifier.weight(1f)) { model.showAll(); model.favoritesOnly = true; model.screen = Screen.LIVE }
+        Tab(R.drawable.ic_servers, "Servers", model.screen == Screen.SERVERS, Modifier.weight(1f)) { model.openServers() }
+        Tab(R.drawable.ic_settings, "Settings", model.screen == Screen.SETTINGS, Modifier.weight(1f)) { model.openSettings() }
     }
 }
 

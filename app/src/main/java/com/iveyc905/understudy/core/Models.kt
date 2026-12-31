@@ -24,6 +24,8 @@ data class Source(
     val password: String = "",
     val epgUrl: String = "",
     val returnToPrimary: Boolean = true,
+    val output: StreamFormat = StreamFormat.AUTO,
+    val guideShiftMinutes: Int = 0,
     val endpoints: List<Endpoint> = emptyList(),
 ) {
     fun userFor(e: Endpoint) = if (e.hasOwnLogin) e.username else username
@@ -43,6 +45,10 @@ data class Channel(
     val streamId: String = "",
     val directUrl: String = "",
     val epgId: String = "",
+    val logo: String = "",
+    val catchup: String = "",
+    val catchupSource: String = "",
+    val catchupDays: Int = 0,
 )
 
 data class Programme(val start: Long, val stop: Long, val title: String, val description: String = "")
@@ -53,6 +59,7 @@ data class AccountInfo(
     val activeConnections: Int?,
     val maxConnections: Int?,
     val formats: List<String>,
+    val timeZone: String = "",
 )
 
 enum class Health { UNKNOWN, READY, DOWN, REJECTED }

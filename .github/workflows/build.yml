@@ -38,7 +38,7 @@ jobs:
         run: ./gradlew testReleaseUnitTest assembleRelease --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: understudy
+          name: steadycast
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
