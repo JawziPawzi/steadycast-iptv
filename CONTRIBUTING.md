@@ -11,4 +11,6 @@ Bug reports and ideas are welcome. Use the [issue forms](https://github.com/ivey
 3. Run `./gradlew testReleaseUnitTest` before you open a pull request, and add a test if you changed something in `core/`.
 4. If you changed a screen, include a screenshot. Check it with a remote as well as by touch.
 
+By opening a pull request, you agree that your change can be used, modified and released as part of Steadycast, under any license.
+
 Requests to add channels, playlists or providers will be closed. Steadycast is only a player.

@@ -92,6 +92,10 @@ Steadycast has no ads, analytics or accounts. It contacts the servers you add, p
 
 Steadycast is written in Kotlin with Jetpack Compose and Media3. [Building it](docs/building.md) covers the code, tests, signing and releases. [Contributing](CONTRIBUTING.md) covers how to help.
 
+## License
+
+Copyright © 2026 iveyc905-cmd. All rights reserved. You're welcome to install and use the app and read its code. Reusing the code or publishing your own version needs permission first. The parts listed under Credits keep their own licenses.
+
 ## Credits
 
 - Station list: [iptv-org/database](https://github.com/iptv-org/database) (public domain)
