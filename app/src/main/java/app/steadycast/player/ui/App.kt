@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -31,6 +32,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -75,9 +79,14 @@ fun AppRoot(model: AppModel, tv: Boolean) {
                     model.screen == Screen.MULTIVIEW -> MultiviewScreen(model)
                     model.screen == Screen.DETAILS -> Box(Modifier.fillMaxSize().safe(tv)) { FilmDetailsScreen(model) }
                     model.screen == Screen.EDIT -> Box(Modifier.fillMaxSize().safe(tv)) { EditScreen(model) }
-                    tv -> Row(Modifier.fillMaxSize()) {
-                        Rail(model)
-                        Page(model)
+                    tv -> {
+                        val menu = remember { FocusRequester() }
+                        CompositionLocalProvider(LocalMenu provides menu) {
+                            Row(Modifier.fillMaxSize()) {
+                                Rail(model, menu)
+                                Page(model)
+                            }
+                        }
                     }
                     else -> Column(Modifier.fillMaxSize()) {
                         Box(Modifier.weight(1f).statusBarsPadding()) { Page(model) }
@@ -137,15 +146,16 @@ private fun Welcome(model: AppModel) {
 }
 
 @Composable
-private fun Rail(model: AppModel) {
+private fun Rail(model: AppModel, menu: FocusRequester) {
     val live = model.screen == Screen.LIVE || model.screen == Screen.GROUPS
+    DisposableEffect(Unit) { onDispose { model.inMenu = false } }
     Column(
-        Modifier.width(96.dp).fillMaxHeight().background(Ink.Bar).padding(vertical = 36.dp),
+        Modifier.onFocusChanged { model.inMenu = it.hasFocus }.width(96.dp).fillMaxHeight().background(Ink.Bar).padding(vertical = 36.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         RailItem(R.drawable.ic_search, "Search", model.screen == Screen.SEARCH) { model.screen = Screen.SEARCH }
-        RailItem(R.drawable.ic_tv, "TV guide", live && !model.favoritesOnly) { model.showAll(); model.screen = Screen.LIVE }
+        RailItem(R.drawable.ic_tv, "TV guide", live && !model.favoritesOnly, Modifier.focusRequester(menu)) { model.showAll(); model.screen = Screen.LIVE }
         RailItem(R.drawable.ic_star, "Favorites", live && model.favoritesOnly) { model.showAll(); model.favoritesOnly = true; model.screen = Screen.LIVE }
         RailItem(R.drawable.ic_movie, "Movies", model.screen == Screen.MOVIES) { model.screen = Screen.MOVIES }
         RailItem(R.drawable.ic_series, "Series", model.screen == Screen.SERIES) { model.screen = Screen.SERIES }
@@ -157,8 +167,8 @@ private fun Rail(model: AppModel) {
 }
 
 @Composable
-private fun RailItem(icon: Int, name: String, on: Boolean, click: () -> Unit) =
-    Tap(click, Modifier.size(56.dp), if (on) Ink.Raised else Ink.Bar, if (on) Ink.Text else Ink.Muted) { Glyph(icon, name, 26.dp) }
+private fun RailItem(icon: Int, name: String, on: Boolean, modifier: Modifier = Modifier, click: () -> Unit) =
+    Tap(click, modifier.size(56.dp), if (on) Ink.Raised else Ink.Bar, if (on) Ink.Text else Ink.Muted) { Glyph(icon, name, 26.dp) }
 
 @Composable
 private fun Tabs(model: AppModel) {

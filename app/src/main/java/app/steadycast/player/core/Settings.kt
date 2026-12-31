@@ -16,6 +16,8 @@ data class Settings(
     val guideHours: Int = 2,
     val rowSize: Size = Size.MEDIUM,
     val sort: SortBy = SortBy.PLAYLIST,
+    /** The group a TV opens on. */
+    val firstGroup: FirstGroup = FirstGroup.FAVORITES,
     val showNumbers: Boolean = true,
     val showLogos: Boolean = true,
     val showPreview: Boolean = true,
@@ -44,16 +46,27 @@ data class Settings(
     /** Which storage recordings go to, as an index into the device's list. */
     val recordTo: Int = 0,
 
+    /** Buttons someone changed. The rest do what [RemoteButton] says. */
     val remote: Map<RemoteButton, PlayerAction> = emptyMap(),
+    val guideRemote: Map<RemoteButton, GuideAction> = emptyMap(),
+    /** Buttons someone added, by Android key code. */
+    val keys: Map<Int, PlayerAction> = emptyMap(),
+    val guideKeys: Map<Int, GuideAction> = emptyMap(),
+
+    val cleanNames: Boolean = false,
+    val prefixes: List<String> = emptyList(),
+    val suffixes: List<String> = emptyList(),
 
     val lockSettings: Boolean = false,
     val hideNewGroups: Boolean = false,
     val reminderSwitches: Boolean = false,
 ) {
     fun action(b: RemoteButton) = remote[b] ?: b.usual
+    fun guideAction(b: RemoteButton) = guideRemote[b] ?: b.guide
 }
 
 enum class StartOn(val label: String) { GUIDE("TV guide"), LAST_CHANNEL("Last channel") }
+enum class FirstGroup(val label: String) { FAVORITES("Favorites"), ALL("All channels") }
 enum class ThemeName(val label: String) { MIDNIGHT("Midnight"), GRAPHITE("Graphite"), NAVY("Navy"), BLACK("Black") }
 enum class Accent(val label: String) { AMBER("Amber"), TEAL("Teal"), BLUE("Blue"), CORAL("Coral"), WHITE("White") }
 enum class Size(val label: String) { SMALL("Small"), MEDIUM("Medium"), LARGE("Large") }
@@ -62,22 +75,35 @@ enum class SortBy(val label: String) { PLAYLIST("Playlist order"), NAME("Name"),
 enum class Picture(val label: String) { FIT("Fit"), ZOOM("Zoom to fill"), STRETCH("Stretch") }
 enum class StreamFormat(val label: String) { AUTO("Automatic"), TS("MPEG-TS"), HLS("HLS") }
 
-enum class PlayerAction(val label: String) {
-    NONE("Nothing"), INFO("Info and controls"), MENU("Menu"), CHANNELS("Channel list"), GUIDE("TV guide"),
-    NEXT_CHANNEL("Next channel"), PREVIOUS_CHANNEL("Channel before"), LAST_CHANNEL("Last watched channel"),
-    HISTORY("Recent channels"), PROGRAMS("Program list"), SEARCH("Search"), FAVORITE("Add or remove favorite"),
-    PICTURE("Picture size"), AUDIO("Audio track"), SUBTITLES("Subtitles"), PAUSE("Pause or play"),
-    REWIND("Skip back"), FORWARD("Skip forward"), RECORD("Record"), MULTIVIEW("Multiview"),
+/** [repeats] is for actions worth doing again and again while a button is held. */
+enum class PlayerAction(val label: String, val repeats: Boolean = false) {
+    NONE("Nothing"), INFO("Info and controls"), MENU("Player menu"), CHANNELS("Channel list"), CHANNELS_SMALL("Channel list with a small picture"),
+    GUIDE("TV guide"), NEXT_CHANNEL("Next channel"), PREVIOUS_CHANNEL("Previous channel"), LAST_CHANNEL("Previous channel you watched"),
+    NEXT_INFO("Info about the next channel", true), PREVIOUS_INFO("Info about the previous channel", true),
+    HISTORY("History"), DESCRIPTION("Program description"), PROGRAMS("Program list"), SEARCH("Search"), FAVORITE("Add or remove favorite"),
+    PICTURE("Picture size"), AUDIO("Audio track"), SUBTITLES("Subtitles"), PAUSE("Pause and play"), LIVE("Return to live"),
+    REWIND("Skip back", true), FORWARD("Skip forward", true), RECORD("Record"), MULTIVIEW("Multiview"), STOP("Stop playback"),
 }
 
-/** Remote buttons whose job in full screen can be changed. */
-enum class RemoteButton(val label: String, val usual: PlayerAction) {
-    OK("OK", PlayerAction.INFO), HOLD_OK("Hold OK", PlayerAction.MENU),
-    UP("Up", PlayerAction.NEXT_CHANNEL), DOWN("Down", PlayerAction.PREVIOUS_CHANNEL),
-    LEFT("Left", PlayerAction.CHANNELS), RIGHT("Right", PlayerAction.LAST_CHANNEL),
-    HOLD_UP("Hold Up", PlayerAction.HISTORY), HOLD_DOWN("Hold Down", PlayerAction.SEARCH),
-    HOLD_LEFT("Hold Left", PlayerAction.GUIDE), HOLD_RIGHT("Hold Right", PlayerAction.PROGRAMS),
-    MENU("Menu", PlayerAction.MENU),
+enum class GuideAction(val label: String) {
+    NONE("Nothing"), WATCH("Watch the channel"), MENU("Menu"), GROUPS("Groups"), PAST("Past programs"),
+    LATER("Next programs"), LATER_BY_DAY("Next programs, then by day"), NOW("Current programs"),
+    ROW_UP("Previous row"), ROW_DOWN("Next row"), PAGE_UP("Page up"), PAGE_DOWN("Page down"),
+    DESCRIPTION("Program description"), PROGRAMS("Program list"), FULL_SCREEN("Return to full screen"), SEARCH("Search"),
+    FAVORITE("Add or remove favorite"), RECORD("Record"), MULTIVIEW("Multiview"),
+}
+
+/** Remote buttons whose job can be changed, with what they do in full screen and in the guide until then. */
+enum class RemoteButton(val label: String, val usual: PlayerAction, val guide: GuideAction) {
+    OK("OK", PlayerAction.INFO, GuideAction.WATCH), HOLD_OK("Hold OK", PlayerAction.MENU, GuideAction.MENU),
+    LEFT("Left", PlayerAction.CHANNELS, GuideAction.GROUPS), HOLD_LEFT("Hold Left", PlayerAction.CHANNELS_SMALL, GuideAction.PAST),
+    RIGHT("Right", PlayerAction.LAST_CHANNEL, GuideAction.LATER), HOLD_RIGHT("Hold Right", PlayerAction.DESCRIPTION, GuideAction.LATER_BY_DAY),
+    UP("Up", PlayerAction.NEXT_CHANNEL, GuideAction.ROW_UP), HOLD_UP("Hold Up", PlayerAction.HISTORY, GuideAction.ROW_UP),
+    DOWN("Down", PlayerAction.PREVIOUS_CHANNEL, GuideAction.ROW_DOWN), HOLD_DOWN("Hold Down", PlayerAction.SEARCH, GuideAction.ROW_DOWN),
+    CHANNEL_UP("Channel +", PlayerAction.NEXT_INFO, GuideAction.PAGE_UP), CHANNEL_DOWN("Channel \u2212", PlayerAction.PREVIOUS_INFO, GuideAction.PAGE_DOWN),
+    PLAY("Play/Pause", PlayerAction.PAUSE, GuideAction.DESCRIPTION), HOLD_PLAY("Hold Play/Pause", PlayerAction.LIVE, GuideAction.DESCRIPTION),
+    REWIND("Rewind", PlayerAction.REWIND, GuideAction.PAGE_UP), FORWARD("Fast forward", PlayerAction.FORWARD, GuideAction.PAGE_DOWN),
+    HOLD_BACK("Hold Back", PlayerAction.STOP, GuideAction.FULL_SCREEN), MENU("Menu", PlayerAction.MENU, GuideAction.MENU),
 }
 
 data class Reminder(val channelKey: String = "", val channelName: String = "", val title: String = "", val start: Long = 0)

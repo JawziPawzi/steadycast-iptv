@@ -23,6 +23,8 @@ import app.steadycast.player.core.EndpointStatus
 import app.steadycast.player.core.Film
 import app.steadycast.player.core.FilmItem
 import app.steadycast.player.core.Films
+import app.steadycast.player.core.ChannelNames
+import app.steadycast.player.core.FirstGroup
 import app.steadycast.player.core.Groups
 import app.steadycast.player.core.GuideLayout
 import app.steadycast.player.core.Health
@@ -40,6 +42,7 @@ import app.steadycast.player.core.Schedule
 import app.steadycast.player.core.Settings
 import app.steadycast.player.core.SortBy
 import app.steadycast.player.core.Source
+import app.steadycast.player.core.SourceKind
 import app.steadycast.player.core.SourceSession
 import app.steadycast.player.core.Span
 import app.steadycast.player.core.StartOn
@@ -61,13 +64,17 @@ enum class Screen { LIVE, SEARCH, GROUPS, SERVERS, EDIT, PLAYER, SETTINGS, MOVIE
 /** A panel on top of the current screen. */
 sealed interface Popup {
     data class Option(val label: String, val detail: String = "", val selected: Boolean = false, val pick: () -> Unit)
-    data class Choose(val title: String, val options: List<Option>, val note: String = "") : Popup
+    /** [at] is the row to start on. Without it, that's the selected one. */
+    data class Choose(val title: String, val options: List<Option>, val note: String = "", val at: Int? = null) : Popup
     /** [done] returns what's wrong with the text, or null to accept it. */
     data class Ask(
         val title: String, val label: String, val initial: String = "", val note: String = "",
         val pin: Boolean = false, val secret: Boolean = false, val done: (String) -> String?,
     ) : Popup
     data class Programs(val channel: Channel) : Popup
+    data class About(val channel: Channel, val programme: Programme?) : Popup
+    /** Waits for a button on the remote and passes on its key code. */
+    data class Press(val title: String, val done: (Int) -> Unit) : Popup
     /** Moves a channel within the list it was picked from. */
     data class Move(val channel: Channel) : Popup
 }
@@ -82,6 +89,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private val bySource = HashMap<String, List<Channel>>()
     private val loads = HashMap<String, Job>()
     private val epgAt = HashMap<String, Long>()
+    /** Channels whose whole guide someone has looked at, past days included. */
+    private val epgFull = HashSet<String>()
     private val epgGate = Semaphore(3)
     private val saveLock = Mutex()
     private var watcher: Job? = null
@@ -120,6 +129,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** A short message that goes away by itself. */
     var flash by mutableStateOf<String?>(null); private set
     var inPip by mutableStateOf(false)
+    /** Whether the remote is on the menu down the left side. */
+    var inMenu by mutableStateOf(false)
+    /** What holding Back does on the current screen, or null for nothing. */
+    var holdBack: (() -> Unit)? = null
     var sleepAt by mutableStateOf<Long?>(null); private set
     var unlocked by mutableStateOf(false); private set
     val settings: Settings get() = config.settings
@@ -142,6 +155,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             player.configure(settings)
             BootReceiver.set(app, settings.startOnBoot)
             ready = true
+            showFirstGroup()
             config.sources.forEach { reload(it) }
         }
     }
@@ -170,6 +184,23 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         player.stop()
         multi.stop()
         unlocked = false
+    }
+
+    private var onTv: Boolean? = null
+    /** True while Favorites is showing only because it's the first group. */
+    private var firstGroup = false
+
+    fun openOnGroup(tv: Boolean) {
+        if (onTv != null) return // The screen was only rebuilt.
+        onTv = tv
+        showFirstGroup()
+    }
+
+    /** Needs both the saved settings and the kind of device, which can arrive in either order. */
+    private fun showFirstGroup() {
+        if (!ready || onTv != true || settings.firstGroup != FirstGroup.FAVORITES || config.favorites.isEmpty()) return
+        firstGroup = true
+        favoritesOnly = true
     }
 
     fun showAll() {
@@ -300,11 +331,16 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** Moves up or down the list currently on screen. */
     fun zap(step: Int) {
+        beside(player.channel?.key, step)?.let { play(it) }
+    }
+
+    /** The channel [step] places from [key] in the list on screen. */
+    fun beside(key: String?, step: Int): Channel? {
         // Skip locked channels rather than ask for the PIN on the way past.
-        val list = visible.filter { unlocked || !isLocked(it) || it.key == player.channel?.key }
-        if (list.isEmpty()) return
-        val at = list.indexOfFirst { it.key == player.channel?.key }
-        play(list[if (at < 0) 0 else (at + step).mod(list.size)])
+        val list = visible.filter { unlocked || !isLocked(it) || it.key == key }
+        if (list.isEmpty()) return null
+        val at = list.indexOfFirst { it.key == key }
+        return list[if (at < 0) 0 else (at + step).mod(list.size)]
     }
 
     fun toggleFavorite(c: Channel) =
@@ -414,7 +450,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Null if there's no such ZIP code. */
     suspend fun nearZip(zip: String): Pair<TvArea, LocalChannels>? {
         val channels = shown
-        return withContext(Dispatchers.Default) { localTv.area(zip)?.let { it to localTv.match(it, channels) } }
+        // Match on the provider's names: a prefix like "UK:" is what rules a channel out.
+        val full = if (settings.cleanNames) originalChannels().associate { it.key to it.name } + config.names else emptyMap()
+        return withContext(Dispatchers.Default) {
+            val area = localTv.area(zip) ?: return@withContext null
+            val found = localTv.match(area, if (full.isEmpty()) channels else channels.map { c -> c.copy(name = full[c.key] ?: c.name) })
+            val shownAs = channels.associateBy { it.key }
+            area to LocalChannels(found.local.mapNotNull { shownAs[it.key] }, found.cable.mapNotNull { shownAs[it.key] })
+        }
     }
 
     // Movies, series and recordings
@@ -482,6 +525,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         saveProgress()
         player.clear()
         screen = filmFrom
+    }
+
+    /** Stops for good, rather than carrying on in the guide's preview. */
+    fun stopWatching() {
+        if (player.film != null) return leavePlayer()
+        player.clear()
+        screen = Screen.LIVE
     }
 
     /** What Back does outside the guide. */
@@ -657,15 +707,32 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    fun ensureEpg(c: Channel) {
+    /** With [full], gets past days and everything ahead too, which is a bigger download. */
+    fun ensureEpg(c: Channel, full: Boolean = false) {
         val t = System.currentTimeMillis()
-        if (t - (epgAt[c.key] ?: 0) < 45 * 60_000) return
+        val had = c.key in epgFull
+        if ((had || !full) && t - (epgAt[c.key] ?: 0) < 45 * 60_000) return
         val s = sessions[c.sourceId] ?: return
         epgAt[c.key] = t
+        if (full) epgFull += c.key
         viewModelScope.launch {
-            val list = withContext(Dispatchers.IO) { epgGate.withPermit { runCatching { s.programmes(c) }.getOrNull() } }
-            if (list == null) epgAt.remove(c.key) else epg[c.key] = shifted(c, list)
+            val all = full || had
+            val list = withContext(Dispatchers.IO) { epgGate.withPermit { runCatching { if (all) s.allProgrammes(c) else s.programmes(c) }.getOrNull() } }
+            when {
+                list == null -> epgAt.remove(c.key)
+                // The full guide was asked for while this was on its way.
+                !all && c.key in epgFull -> Unit
+                else -> epg[c.key] = shifted(c, list)
+            }
         }
+    }
+
+    /** How far the guide goes each way, in half hours. */
+    fun guideReach(): IntRange {
+        val back = (channels.maxOfOrNull { it.catchupDays } ?: 0).coerceIn(1, 7)
+        // An XMLTV guide is only read a day and a half ahead.
+        val ahead = if (config.sources.any { it.kind == SourceKind.XTREAM && it.epgUrl.isBlank() }) 7 * 48 else 72
+        return -back * 48..ahead
     }
 
     // Servers
@@ -755,6 +822,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 problem = "${source.name}: none of its servers responded."
             } finally {
                 loading--
+                // Favorites can all be from a server that's gone. Don't open on an empty guide.
+                if (loading == 0 && firstGroup && channels.isNotEmpty()) {
+                    firstGroup = false
+                    if (favoritesOnly && channels.none { it.key in config.favorites }) showAll()
+                }
                 refreshStatuses()
             }
         }
@@ -763,8 +835,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Changes when guide data arrives, so rows on screen ask for it again. */
     var guideVersion by mutableIntStateOf(0); private set
 
+    /** The channels with the names the provider gave them. */
+    fun originalChannels(): List<Channel> = config.sources.flatMap { bySource[it.id].orEmpty() }
+
     private fun publishChannels() {
-        channels = Lineup.rename(config.sources.flatMap { bySource[it.id].orEmpty() }, config.names)
+        val clean = originalChannels().let { if (settings.cleanNames) ChannelNames.clean(it, settings.prefixes, settings.suffixes) else it }
+        channels = Lineup.rename(clean, config.names)
+        player.channel?.let { c -> channel(c.key)?.takeIf { it.name != c.name }?.let { player.renamed(it.name) } }
         val ordered = if (settings.sort == SortBy.PLAYLIST) Lineup.arrange(channels, config.orders) else channels
         shown = Lineup.build(ordered, config.hiddenGroups, config.hiddenChannels, settings.sort)
         if (category != null && shown.none { it.category == category }) category = null

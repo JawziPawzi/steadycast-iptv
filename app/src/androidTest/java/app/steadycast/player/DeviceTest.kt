@@ -1,7 +1,9 @@
 package app.steadycast.player
 
 import android.graphics.Bitmap
+import android.os.SystemClock
 import android.view.Choreographer
+import android.view.KeyEvent
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import app.steadycast.player.core.Endpoint
@@ -28,6 +30,16 @@ abstract class DeviceTest {
     )
 
     protected fun press(code: Int) { settle(); keys.sendKeyDownUpSync(code); Thread.sleep(700) }
+
+    /** Holds a button down. A quick press is a repeat count of 0. */
+    protected fun hold(code: Int, repeats: Int = 3) {
+        settle()
+        val t = SystemClock.uptimeMillis()
+        keys.sendKeySync(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
+        for (n in 1..repeats) { Thread.sleep(200); keys.sendKeySync(KeyEvent(t, SystemClock.uptimeMillis(), KeyEvent.ACTION_DOWN, code, n)) }
+        keys.sendKeySync(KeyEvent(t, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, code, 0))
+        Thread.sleep(1_000)
+    }
 
     /**
      * Waits for a second of steady frames. The emulator can stall for seconds at a time, and a key

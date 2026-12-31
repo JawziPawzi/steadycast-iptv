@@ -1,5 +1,6 @@
 package app.steadycast.player
 
+import android.annotation.SuppressLint
 import android.app.UiModeManager
 import android.app.PictureInPictureParams
 import android.content.Context
@@ -9,6 +10,7 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -24,7 +26,19 @@ class MainActivity : ComponentActivity() {
         // The app is dark whatever the phone's own theme, so the clock and buttons are always light.
         SystemBarStyle.dark(Color.TRANSPARENT).let { enableEdgeToEdge(it, it) }
         val tv = isTv()
+        model.openOnGroup(tv)
         setContent { AppRoot(model, tv) }
+    }
+
+    private var backHeld = false
+
+    /** Handled here because the screen that had focus may be gone before Back is let go. */
+    @SuppressLint("RestrictedApi") // Lint mistakes Activity's own method for a private one of AndroidX.
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) backHeld = false
+        else if (event.action == KeyEvent.ACTION_DOWN && !backHeld) model.holdBack?.let { backHeld = true; it() }
+        return backHeld || super.dispatchKeyEvent(event)
     }
 
     /** Starts picture-in-picture, or null where it isn't available. */

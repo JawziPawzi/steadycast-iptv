@@ -1,6 +1,5 @@
 package app.steadycast.player
 
-import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
@@ -77,14 +76,6 @@ class FailoverTest : DeviceTest() {
             assertTrue("Playback should continue in full screen", model.player.playing)
             shot("3-full-screen")
 
-            fun hold(code: Int) {
-                settle()
-                val t = SystemClock.uptimeMillis()
-                keys.sendKeySync(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
-                for (n in 1..3) { Thread.sleep(200); keys.sendKeySync(KeyEvent(t, SystemClock.uptimeMillis(), KeyEvent.ACTION_DOWN, code, n)) }
-                keys.sendKeySync(KeyEvent(t, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, code, 0))
-                Thread.sleep(1_000)
-            }
             if (tv) {
                 Thread.sleep(4_000) // Let the banner go.
                 press(KeyEvent.KEYCODE_DPAD_UP)

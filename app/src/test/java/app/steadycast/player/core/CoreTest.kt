@@ -205,6 +205,44 @@ http://h/c?t=1
         val old = g.fromJson("{\"guideHours\":3}", Settings::class.java)
         assertEquals(Settings(guideHours = 3), old)
         assertEquals(PlayerAction.CHANNELS, old.action(RemoteButton.LEFT)); assertEquals(PlayerAction.GUIDE, s.action(RemoteButton.LEFT))
+        assertEquals(GuideAction.GROUPS, old.guideAction(RemoteButton.LEFT))
+        val keys = Settings(keys = mapOf(183 to PlayerAction.RECORD), guideKeys = mapOf(183 to GuideAction.NOW), prefixes = listOf("US:"))
+        assertEquals(keys, g.fromJson(g.toJson(keys), Settings::class.java))
+    }
+
+    @Test fun channelNamesLoseTheirClutter() {
+        fun clean(name: String, front: String, back: String = "") =
+            ChannelNames.clean(listOf(Channel(key = "s|k", name = name)), ChannelNames.parse(front), ChannelNames.parse(back)).single().name
+        assertEquals("CNN", clean("US: CNN HD", "US:", "HD"))
+        assertEquals("FOX 32 Chicago", clean("US| FOX 32 Chicago", "UK:, US|"))
+        assertEquals("CNN", clean("us : CNN", "US"))
+        assertEquals("A word isn't a prefix", "USA Network", clean("USA Network", "US"))
+        assertEquals("ESPN 2", clean("US: VIP: ESPN 2 FHD [HD]", "VIP:, US:", "[HD], FHD"))
+        assertEquals("WHD", clean("WHD", "", "HD"))
+        assertEquals("Never blank", "US: HD", clean("US: HD", "US:", "HD"))
+        val same = listOf(Channel(key = "s|a", name = "US: CNN"))
+        assertEquals("s|a", ChannelNames.clean(same, listOf("US:"), emptyList()).single().key)
+        assertSame(same, ChannelNames.clean(same, emptyList(), emptyList()))
+
+        val list = listOf("US: CNN HD", "US: ESPN FHD", "US| FOX", "[UK] BBC One HD", "|CA| CTV", "Harbor 5", "UK - Sky \u1D34\u1D30", "Northline News").map { Channel(name = it) }
+        assertEquals(listOf("US:" to 2, "US|" to 1, "[UK]" to 1, "|CA|" to 1, "UK -" to 1), ChannelNames.prefixesIn(list))
+        assertEquals(listOf("HD" to 2, "FHD" to 1, "\u1D34\u1D30" to 1), ChannelNames.suffixesIn(list))
+        assertEquals(listOf("CTV", "Sky"), ChannelNames.clean(listOf(list[4], list[6]), listOf("|CA|", "UK -"), listOf("\u1D34\u1D30")).map { it.name })
+    }
+
+    /** The defaults are TiviMate's, so check them all against its own list. */
+    @Test fun usualButtons() {
+        val s = Settings()
+        val expected = mapOf(
+            RemoteButton.OK to (GuideAction.WATCH to PlayerAction.INFO), RemoteButton.HOLD_OK to (GuideAction.MENU to PlayerAction.MENU),
+            RemoteButton.LEFT to (GuideAction.GROUPS to PlayerAction.CHANNELS), RemoteButton.HOLD_LEFT to (GuideAction.PAST to PlayerAction.CHANNELS_SMALL),
+            RemoteButton.RIGHT to (GuideAction.LATER to PlayerAction.LAST_CHANNEL), RemoteButton.HOLD_RIGHT to (GuideAction.LATER_BY_DAY to PlayerAction.DESCRIPTION),
+            RemoteButton.UP to (GuideAction.ROW_UP to PlayerAction.NEXT_CHANNEL), RemoteButton.DOWN to (GuideAction.ROW_DOWN to PlayerAction.PREVIOUS_CHANNEL),
+            RemoteButton.HOLD_UP to (GuideAction.ROW_UP to PlayerAction.HISTORY), RemoteButton.HOLD_DOWN to (GuideAction.ROW_DOWN to PlayerAction.SEARCH),
+            RemoteButton.CHANNEL_UP to (GuideAction.PAGE_UP to PlayerAction.NEXT_INFO), RemoteButton.CHANNEL_DOWN to (GuideAction.PAGE_DOWN to PlayerAction.PREVIOUS_INFO),
+            RemoteButton.PLAY to (GuideAction.DESCRIPTION to PlayerAction.PAUSE), RemoteButton.HOLD_BACK to (GuideAction.FULL_SCREEN to PlayerAction.STOP),
+        )
+        expected.forEach { (b, want) -> assertEquals(b.label, want, s.guideAction(b) to s.action(b)) }
     }
 
     @Test fun urls() {

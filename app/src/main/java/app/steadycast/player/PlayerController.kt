@@ -118,6 +118,8 @@ class PlayerController(
         private set
     var channel by mutableStateOf<Channel?>(null)
         private set
+    /** Shows a new name for the channel that's on. */
+    fun renamed(name: String) { channel = channel?.copy(name = name) }
     /** Set instead of [channel] while playing a movie, episode or recording. */
     var film by mutableStateOf<Film?>(null)
         private set

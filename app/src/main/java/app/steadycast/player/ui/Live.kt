@@ -42,26 +42,41 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.steadycast.player.AppModel
+import app.steadycast.player.Popup
 import app.steadycast.player.R
 import app.steadycast.player.Recordings
 import app.steadycast.player.Screen
 import app.steadycast.player.core.Channel
+import app.steadycast.player.core.GuideAction
 import app.steadycast.player.core.GuideCell
 import app.steadycast.player.core.GuideLayout
 import app.steadycast.player.core.Programme
 import app.steadycast.player.core.RecordingState
+import app.steadycast.player.core.RemoteButton
 import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** The menu down the left side of a TV. */
+val LocalMenu = staticCompositionLocalOf { FocusRequester() }
 
 /** Set from the clock setting. Null follows the device. */
 var clockPattern: String? by mutableStateOf(null)
@@ -71,9 +86,9 @@ fun clock(t: Long): String =
 fun minutesLeft(p: Programme, now: Long) = "${((p.stop - now + 59_999) / 60_000).coerceAtLeast(0)} min left"
 
 @Composable
-fun LoadEpg(model: AppModel, c: Channel) = LaunchedEffect(c.key, model.guideVersion, model.now / 600_000) {
+fun LoadEpg(model: AppModel, c: Channel, full: Boolean = false) = LaunchedEffect(c.key, model.guideVersion, model.now / 600_000, full) {
     delay(250) // Skip rows that are only scrolling past.
-    model.ensureEpg(c)
+    model.ensureEpg(c, full)
 }
 
 @Composable
@@ -139,32 +154,138 @@ private val NAMES = 280.dp
 @Composable
 fun TvLive(model: AppModel) {
     val s = model.settings
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
     val list = model.visibleChannels()
     val window = s.guideHours * 3_600_000L
     val rowHeight = when (s.rowSize) { Size.SMALL -> 46.dp; Size.MEDIUM -> 56.dp; Size.LARGE -> 72.dp }
     var offset by remember { mutableIntStateOf(0) }
     val placed = remember { mutableStateOf(false) }
     var target by remember { mutableStateOf(model.player.channel?.key) }
-    var focused by remember { mutableStateOf<Pair<Channel, Programme?>?>(null) }
     val start = GuideLayout.windowStart(model.now, offset)
     val state = rememberLazyListState((list.indexOfFirst { it.key == target } - 2).coerceAtLeast(0))
     val closeGroups = { placed.value = false; model.groupsOpen = false }
 
+    // Where the remote is: a channel, and a block in its row.
+    var here by remember { mutableStateOf<Channel?>(null) }
+    var at by remember { mutableIntStateOf(0) }
+    fun row(c: Channel) = GuideLayout.row(model.epg[c.key].orEmpty(), start, start + window)
+    val cells = here?.let { row(it) }.orEmpty()
+    val cell = cells.getOrNull(at)
+
     // A different group starts at its first channel.
     val view = listOf(model.category, model.favoritesOnly, model.recentOnly, model.customGroup)
     var lastView by remember { mutableStateOf(view) }
+    var jumpTo by remember { mutableStateOf<String?>(null) }
+    fun goTo(key: String, index: Int) {
+        target = key
+        placed.value = false
+        scope.launch { state.scrollToItem((index - 2).coerceAtLeast(0)) }
+    }
     LaunchedEffect(view) {
-        if (view != lastView) { lastView = view; target = null; focused = null; state.scrollToItem(0); placed.value = false }
+        if (view == lastView) return@LaunchedEffect
+        lastView = view
+        here = null
+        val i = list.indexOfFirst { it.key == jumpTo }
+        if (i >= 0) goTo(list[i].key, i) else { target = null; state.scrollToItem(0); placed.value = false }
+        jumpTo = null
     }
     val goal = list.firstOrNull { it.key == target }?.key ?: list.firstOrNull()?.key
 
-    Row(Modifier.fillMaxSize()) {
-        if (model.groupsOpen) GroupColumn(model, closeGroups)
+    // Moving through time redraws the row, so put the remote back on the block at the edge it moved toward.
+    val reach = remember(model.channels, model.config.sources) { model.guideReach() }
+    val edge = remember { FocusRequester() }
+    var toEnd by remember { mutableStateOf(false) }
+    var moves by remember { mutableIntStateOf(0) }
+    LaunchedEffect(moves) { if (moves > 0) runCatching { edge.requestFocus() } }
+    LaunchedEffect(cells.size) { if (at > cells.lastIndex && cells.isNotEmpty()) { toEnd = true; runCatching { edge.requestFocus() } } }
+    fun shift(by: Int, end: Boolean = false, limit: IntRange = reach) {
+        val next = (offset + by).coerceIn(limit)
+        if (next == offset) return
+        offset = next
+        toEnd = end
+        moves++
+    }
+    fun toNow() = shift(-offset)
+    fun page(way: Int) {
+        val from = list.indexOfFirst { it.key == here?.key }
+        if (from < 0) return
+        val to = (from + way * (state.layoutInfo.visibleItemsInfo.size - 2).coerceAtLeast(1)).coerceIn(0, list.lastIndex)
+        if (to != from) goTo(list[to].key, to)
+    }
+    var ahead by remember { mutableStateOf(false) }
+
+    /** [n] counts how long the button has been held. */
+    fun run(a: GuideAction, n: Int) {
+        val c = here ?: return
+        val p = cell?.programme
+        val byDay = n > 16
+        when (a) {
+            GuideAction.NONE -> Unit
+            GuideAction.WATCH -> model.openFromGuide(c, p)
+            GuideAction.MENU -> model.channelMenu(c, p)
+            GuideAction.GROUPS -> {
+                ahead = at > 0 || offset > 0
+                if (at > 0) focus.moveFocus(FocusDirection.Left) else if (offset != 0) shift(-1) else model.groupsOpen = true
+            }
+            // Holding Left in the future stops at the present. Holding it again goes on into the past.
+            GuideAction.PAST -> {
+                val limit = if (ahead) 0..reach.last else reach
+                if (at > 0) focus.moveFocus(FocusDirection.Left) else if (!byDay) shift(-1, limit = limit) else if (n % 8 == 0) shift(-48, limit = limit)
+            }
+            GuideAction.LATER, GuideAction.LATER_BY_DAY ->
+                if (a == GuideAction.LATER_BY_DAY && byDay) { if (n % 8 == 0) shift(48) }
+                else if (at < cells.lastIndex) focus.moveFocus(FocusDirection.Right) else shift(1, end = true)
+            GuideAction.NOW -> toNow()
+            GuideAction.ROW_UP -> focus.moveFocus(FocusDirection.Up)
+            GuideAction.ROW_DOWN -> focus.moveFocus(FocusDirection.Down)
+            GuideAction.PAGE_UP -> page(-1)
+            GuideAction.PAGE_DOWN -> page(1)
+            GuideAction.DESCRIPTION -> model.popup = Popup.About(c, p)
+            GuideAction.PROGRAMS -> model.popup = Popup.Programs(c)
+            GuideAction.FULL_SCREEN -> model.fullScreen()
+            GuideAction.SEARCH -> model.screen = Screen.SEARCH
+            GuideAction.FAVORITE -> model.toggleFavorite(c)
+            GuideAction.RECORD -> model.recordMenu(c, p)
+            GuideAction.MULTIVIEW -> model.openMultiview(c)
+        }
+    }
+    fun quick(b: RemoteButton) = when (s.guideAction(b)) {
+        GuideAction.LATER, GuideAction.LATER_BY_DAY, GuideAction.PAST, GuideAction.ROW_UP, GuideAction.ROW_DOWN, GuideAction.PAGE_UP, GuideAction.PAGE_DOWN -> true
+        // Groups only open once Left is let go, because it may turn out to be a hold.
+        GuideAction.GROUPS -> at > 0 || offset != 0
+        else -> false
+    }
+    val latestQuick by rememberUpdatedState(::quick)
+    val presses = remember { Presses { latestQuick(it) } }
+    var digits by remember { mutableStateOf("") }
+    fun jump(n: Int) {
+        digits = ""
+        val i = list.indexOfFirst { it.number == n }
+        val c = model.shown.firstOrNull { it.number == n }
+        when {
+            i >= 0 -> goTo(list[i].key, i)
+            c != null -> { jumpTo = c.key; model.showAll() }
+            else -> model.say("There's no channel $n.")
+        }
+    }
+
+    // Back goes to now, then the groups, then the menu, and only then out of the app.
+    BackHandler(!model.inMenu && (offset != 0 || !model.groupsOpen)) { if (offset != 0) toNow() else model.groupsOpen = true }
+    OnHoldBack(model) { here.let { if (it != null) run(s.guideAction(RemoteButton.HOLD_BACK), 0) else model.fullScreen() } }
+
+    Box(Modifier.fillMaxSize()) { Row(Modifier.fillMaxSize()) {
+        if (model.groupsOpen) {
+            val menu = LocalMenu.current
+            BackHandler(!model.inMenu && offset == 0) { runCatching { menu.requestFocus() } }
+            GroupColumn(model, closeGroups)
+        }
         Column(Modifier.weight(1f).padding(start = 28.dp, end = 40.dp, top = 28.dp), Arrangement.spacedBy(12.dp)) {
-            GuideHeader(model, focused)
+            GuideHeader(model, here?.to(cell?.programme))
             Row(Modifier.height(32.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.width(NAMES), Arrangement.spacedBy(12.dp)) {
-                    Label(clock(model.now), 15 to 18, weight = FontWeight.SemiBold)
+                    if (sameDay(start, model.now)) Label(clock(model.now), 15 to 18, weight = FontWeight.SemiBold)
+                    else Label(DAY.format(Date(start)), 15 to 18, weight = FontWeight.SemiBold, color = Ink.Focus, lines = 1)
                     Label(viewName(model), 15 to 18, color = Ink.Muted, lines = 1)
                 }
                 repeat(s.guideHours * 2) { i ->
@@ -179,16 +300,25 @@ fun TvLive(model: AppModel) {
             LazyColumn(
                 Modifier.weight(1f).drawWithContent {
                     drawContent()
-                    if (offset == 0 && list.isNotEmpty()) {
+                    if (model.now in start until start + window && list.isNotEmpty()) {
                         val left = NAMES.toPx()
                         val x = left + (size.width - left) * (model.now - start) / window
                         drawRect(line, Offset(x, 0f), GeoSize(2.dp.toPx(), size.height), alpha = 0.7f)
+                    }
+                }.onPreviewKeyEvent { e ->
+                    val first = e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0
+                    val added = s.guideKeys[e.nativeKeyEvent.keyCode]
+                    val digit = digitOf(e.key)
+                    when {
+                        added != null -> { if (first) run(added, 0); true }
+                        digit != null -> { if (first && digits.length < 5) digits += digit; true }
+                        else -> presses.handle(e) { b, n -> run(s.guideAction(b), n) }
                     }
                 },
                 state, verticalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(bottom = 28.dp),
             ) {
                 items(list, key = { it.key }) { c ->
-                    LoadEpg(model, c)
+                    LoadEpg(model, c, offset < 0 || offset > 16)
                     Row(Modifier.fillMaxWidth().height(rowHeight), verticalAlignment = Alignment.CenterVertically) {
                         Row(Modifier.width(NAMES).padding(end = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                             if (s.showNumbers) Label(c.number.toString(), 15 to 16, Modifier.width(46.dp), color = Ink.Muted, lines = 1)
@@ -197,33 +327,39 @@ fun TvLive(model: AppModel) {
                             if (model.isLocked(c)) Glyph(R.drawable.ic_lock, "Locked", 18.dp)
                             if (c.catchupDays > 0) Glyph(R.drawable.ic_catchup, "Has catch-up", 18.dp)
                         }
-                        val cells = GuideLayout.row(model.epg[c.key].orEmpty(), start, start + window)
-                        cells.forEachIndexed { i, cell ->
+                        val blocks = row(c)
+                        blocks.forEachIndexed { i, block ->
                             GuideBlock(
-                                cell, c, model,
-                                Modifier.weight((cell.stop - cell.start).toFloat()).fillMaxHeight().padding(end = 5.dp)
-                                    .onPreviewKeyEvent { e ->
-                                        val down = e.type == KeyEventType.KeyDown
-                                        when {
-                                            e.key == Key.DirectionLeft && i == 0 -> {
-                                                if (down) { if (offset > 0) offset-- else if (e.nativeKeyEvent.repeatCount == 0) model.groupsOpen = true }
-                                                true
-                                            }
-                                            e.key == Key.DirectionRight && i == cells.lastIndex -> { if (down && offset < 72) offset++; true }
-                                            else -> false
-                                        }
-                                    }
-                                    .then(if (c.key == goal && i == 0) Modifier.autoFocus(placed) else Modifier),
-                            ) { focused = c to cell.programme; target = c.key }
+                                block, c, model,
+                                Modifier.weight((block.stop - block.start).toFloat()).fillMaxHeight().padding(end = 5.dp)
+                                    .then(if (c.key == goal && i == 0) Modifier.autoFocus(placed) else Modifier)
+                                    .then(if (c.key == here?.key && i == (if (toEnd) blocks.lastIndex else 0)) Modifier.focusRequester(edge) else Modifier),
+                            ) { here = c; at = i; target = c.key }
                         }
                     }
                 }
             }
         }
     }
+        Digits(digits, Modifier.align(Alignment.TopEnd).padding(48.dp)) { jump(it) }
+    }
 }
 
-private fun viewName(model: AppModel) = when {
+private val DAY = SimpleDateFormat("EEE d MMM", Locale.getDefault())
+private fun sameDay(a: Long, b: Long) = DAY.format(Date(a)) == DAY.format(Date(b))
+
+/** What OK does on a block in the guide. */
+private fun AppModel.openFromGuide(c: Channel, p: Programme?) = when {
+    p != null && p.start > now -> laterMenu(c, p)
+    p != null && p.stop <= now -> playProgramme(c, p)
+    else -> open(c)
+}
+
+private fun AppModel.fullScreen() {
+    if (player.channel == null) say("Nothing is playing.") else screen = Screen.PLAYER
+}
+
+fun viewName(model: AppModel) = when {
     model.recentOnly -> "Recent"
     model.favoritesOnly -> "Favorites"
     model.customGroup != null -> model.config.customGroups.firstOrNull { it.id == model.customGroup }?.name.orEmpty()
@@ -251,8 +387,7 @@ private fun GuideHeader(model: AppModel, focused: Pair<Channel, Programme?>?) {
 }
 
 @Composable
-private fun GroupColumn(model: AppModel, close: () -> Unit) {
-    BackHandler(onBack = close)
+fun GroupColumn(model: AppModel, close: () -> Unit, background: Color = Ink.Bar) {
     val groups = remember(model.shown) { Groups.of(model.shown).filter { it.name.isNotBlank() }.distinctBy { it.name } }
     val placed = remember { mutableStateOf(false) }
     val mine = model.config.customGroups
@@ -268,7 +403,7 @@ private fun GroupColumn(model: AppModel, close: () -> Unit) {
         close()
     }
     LazyColumn(
-        Modifier.width(290.dp).fillMaxHeight().background(Ink.Bar).padding(horizontal = 12.dp)
+        Modifier.width(290.dp).fillMaxHeight().background(background).padding(horizontal = 12.dp)
             .onPreviewKeyEvent { e ->
                 if (e.key != Key.DirectionRight) return@onPreviewKeyEvent false
                 if (e.type == KeyEventType.KeyDown) close()
@@ -308,7 +443,7 @@ private fun GuideBlock(cell: GuideCell, c: Channel, model: AppModel, modifier: M
     val p = cell.programme
     val live = model.now in cell.start until cell.stop
     Tap(
-        { if (p != null && p.start > model.now) model.channelMenu(c, p) else model.open(c) },
+        { model.openFromGuide(c, p) },
         modifier, if (live) Ink.Raised else Ink.Card, if (live) Ink.Text else Ink.Muted,
         RoundedCornerShape(8.dp), Alignment.CenterStart, "Play ${c.name}", onFocus, { model.channelMenu(c, p) },
     ) {

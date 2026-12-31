@@ -52,7 +52,10 @@ import app.steadycast.player.Recordings
 import app.steadycast.player.Screen
 import app.steadycast.player.Updater
 import app.steadycast.player.core.Accent
+import app.steadycast.player.core.ChannelNames
 import app.steadycast.player.core.ClockStyle
+import app.steadycast.player.core.FirstGroup
+import app.steadycast.player.core.GuideAction
 import app.steadycast.player.core.Picture
 import app.steadycast.player.core.PlayerAction
 import app.steadycast.player.core.RemoteButton
@@ -102,10 +105,14 @@ private fun sections(m: AppModel, backup: () -> Unit, restore: () -> Unit): List
         Section("TV guide", listOf(
             m.choice("Hours shown", s.guideHours, listOf(1, 2, 3, 4), { if (it == 1) "1 hour" else "$it hours" }) { copy(guideHours = it) },
             m.choice("Row height", s.rowSize, Size.entries, { it.label }) { copy(rowSize = it) },
+            m.choice("Open on group", s.firstGroup, FirstGroup.entries, { it.label }, "On a TV. Without any favorites, the guide opens on all channels.") { copy(firstGroup = it) },
             m.choice("Channel order", s.sort, SortBy.entries, { it.label }) { copy(sort = it) },
             m.toggle("Preview", s.showPreview, "First press previews a channel, second opens it. Turn off to go straight to full screen.") { copy(showPreview = it) },
             m.toggle("Channel numbers", s.showNumbers) { copy(showNumbers = it) },
             m.toggle("Channel logos", s.showLogos) { copy(showLogos = it) },
+            m.toggle("Channel names editor", s.cleanNames, "Takes prefixes and suffixes off channel names, such as US: or FHD.") { copy(cleanNames = it) },
+            Item("Prefixes to remove", listed(s.prefixes)) { m.namesMenu(front = true) },
+            Item("Suffixes to remove", listed(s.suffixes)) { m.namesMenu(front = false) },
             Item("Undo channel moves", if (c.orders.isEmpty()) "None" else "", "Puts channels back in your provider's order. Your own groups keep theirs.") { m.resetOrder(); m.say("Channels are back in your provider's order.") },
             Item("Show hidden channels", "${c.hiddenChannels.size} hidden", "Brings back every channel you've hidden one by one.") { m.showHiddenChannels(); m.say("Hidden channels are back.") },
         )),
@@ -141,9 +148,14 @@ private fun sections(m: AppModel, backup: () -> Unit, restore: () -> Unit): List
             },
             Item("See recordings", "${Recordings.list.size}") { m.screen = Screen.RECORDINGS },
         )),
-        Section("Remote", RemoteButton.entries.map { b ->
-            m.choice(b.label, s.action(b), PlayerAction.entries, { it.label }, "In full screen.") { copy(remote = if (it == b.usual) remote - b else remote + (b to it)) }
-        } + Item("Reset buttons") { m.change(s.copy(remote = emptyMap())); m.say("Buttons are back to normal.") }),
+        Section("Remote: TV guide", RemoteButton.entries.map { b ->
+            m.choice(b.label, s.guideAction(b), GuideAction.entries, { it.label }) { copy(guideRemote = if (it == b.guide) guideRemote - b else guideRemote + (b to it)) }
+        } + m.addedKeys(s.guideKeys, GuideAction.entries, { it.label }) { copy(guideKeys = it) } +
+            Item("Restore to defaults", note = "The number buttons go to a channel. Back goes to the groups, then the menu.") { m.change(s.copy(guideRemote = emptyMap(), guideKeys = emptyMap())); m.say("Guide buttons are back to normal.") }),
+        Section("Remote: player", RemoteButton.entries.map { b ->
+            m.choice(b.label, s.action(b), PlayerAction.entries, { it.label }) { copy(remote = if (it == b.usual) remote - b else remote + (b to it)) }
+        } + m.addedKeys(s.keys, PlayerAction.entries, { it.label }) { copy(keys = it) } +
+            Item("Restore to defaults", note = "The number buttons switch channel. In movies and recordings, Left and Right skip.") { m.change(s.copy(remote = emptyMap(), keys = emptyMap())); m.say("Player buttons are back to normal.") }),
         Section("Parental controls", listOfNotNull(
             Item(if (c.pin.isEmpty()) "Set a PIN" else "Change PIN", note = "Lock channels and groups by holding OK on them.") { m.withPin { m.askNewPin { m.say("PIN saved.") } } },
             if (c.pin.isNotEmpty()) Item("Lock settings and servers", if (s.lockSettings) "On" else "Off") { m.withPin { m.change(m.settings.copy(lockSettings = !s.lockSettings)) } } else null,
@@ -157,6 +169,45 @@ private fun sections(m: AppModel, backup: () -> Unit, restore: () -> Unit): List
             Item("Steadycast", "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", "No ads, accounts or tracking.") {},
             Item("Check for updates", Updater.note, "Downloads the latest version from GitHub. Your servers and settings stay.") { m.checkForUpdate() },
         )),
+    )
+}
+
+/** Rows for buttons someone added, and one to add another. */
+private fun <T> AppModel.addedKeys(now: Map<Int, T>, all: List<T>, name: (T) -> String, save: Settings.(Map<Int, T>) -> Settings): List<Item> {
+    fun pick(code: Int) {
+        popup = Popup.Choose(keyName(code), listOfNotNull(if (code in now) Option("Remove this button") { change(settings.save(now - code)) } else null) +
+            all.map { a -> Option(name(a), selected = now[code] == a) { change(settings.save(now + (code to a))) } })
+    }
+    return now.map { (code, a) -> Item(keyName(code), name(a)) { pick(code) } } +
+        Item("Add a button", note = "For a button on your remote that isn't listed here.") { popup = Popup.Press("Add a button") { pick(it) } }
+}
+
+private fun listed(names: List<String>) = when {
+    names.isEmpty() -> "None"
+    names.size <= 3 -> names.joinToString(", ")
+    else -> "${names.take(2).joinToString(", ")} and ${names.size - 2} more"
+}
+
+/** Offers what's in the channel names already, because typing with a remote is slow. */
+private fun AppModel.namesMenu(front: Boolean, at: Int? = null) {
+    val chosen = if (front) settings.prefixes else settings.suffixes
+    val found = originalChannels().let { if (front) ChannelNames.prefixesIn(it) else ChannelNames.suffixesIn(it) }
+    val word = if (front) "Prefixes" else "Suffixes"
+    fun save(names: List<String>) =
+        change(settings.copy(cleanNames = settings.cleanNames || names.isNotEmpty(), prefixes = if (front) names else settings.prefixes, suffixes = if (front) settings.suffixes else names))
+    val rows = found + (chosen - found.map { it.first }.toSet()).map { it to 0 }
+    popup = Popup.Choose(
+        "$word to remove",
+        listOf(Option("Type them in", "Separated by commas") {
+            popup = Popup.Ask("$word to remove", word, chosen.joinToString(", "), "Separate them with commas.") { save(ChannelNames.parse(it)); null }
+        }) + rows.mapIndexed { i, (name, count) ->
+            val on = name in chosen
+            Option(name, (if (on) "Removed" else "Shown") + if (count > 0) ", on $count ${if (count == 1) "channel" else "channels"}" else "") {
+                save(if (on) chosen - name else chosen + name)
+                namesMenu(front, i + 1)
+            }
+        },
+        if (found.isEmpty()) "" else "These are at the ${if (front) "start" else "end"} of your channel names. Choose one to remove or show it.", at,
     )
 }
 

@@ -23,6 +23,7 @@ fun AppModel.channelMenu(c: Channel, p: Programme? = null) {
         c.name,
         listOfNotNull(
             Option("Watch") { play(c) { screen = Screen.PLAYER } },
+            if (p != null) Option("Program description", p.title) { popup = Popup.About(c, p) } else null,
             if (p != null && Archive.available(c, p, now)) Option("Watch from the start", p.title) { playProgramme(c, p) } else null,
             Option(if (recordingOn(c) != null) "Stop recording" else "Record", if (p != null && p.start > now) p.title else "") { recordMenu(c, p) },
             if (p != null && p.start > now) Option(if (config.reminders.any { it.channelKey == c.key && it.start == p.start }) "Remove reminder" else "Remind me", p.title) { remind(c, p) } else null,

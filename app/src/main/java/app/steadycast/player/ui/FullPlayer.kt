@@ -10,14 +10,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -58,7 +62,21 @@ import app.steadycast.player.core.PlayerAction
 import app.steadycast.player.core.RemoteButton
 import kotlinx.coroutines.delay
 
-private enum class Panel { NONE, BANNER, CONTROLS, CHANNELS, HISTORY }
+private enum class Panel {
+    NONE, BANNER, CONTROLS, CHANNELS, /** Channels, with the video in a corner. */ SMALL, GROUPS, HISTORY, /** About another channel. */ PEEK;
+
+    /** Whether the video keeps the remote's focus. */
+    val passive get() = this == NONE || this == BANNER || this == PEEK
+}
+
+/** The rest are about channels. */
+private val FOR_FILMS = setOf(
+    PlayerAction.INFO, PlayerAction.MENU, PlayerAction.PICTURE, PlayerAction.AUDIO, PlayerAction.SUBTITLES,
+    PlayerAction.PAUSE, PlayerAction.REWIND, PlayerAction.FORWARD, PlayerAction.GUIDE, PlayerAction.STOP,
+)
+
+/** Buttons that also do something else when held, so they can't act until they're let go. */
+private val PAIRED = setOf(RemoteButton.OK, RemoteButton.UP, RemoteButton.DOWN, RemoteButton.LEFT, RemoteButton.RIGHT, RemoteButton.PLAY)
 
 @Composable
 fun FullPlayer(model: AppModel) {
@@ -70,28 +88,25 @@ fun FullPlayer(model: AppModel) {
     var pokes by remember { mutableIntStateOf(0) }
     var digits by remember { mutableStateOf("") }
     var backDown by remember { mutableStateOf(false) }
-    val press = remember { Press() }
+    var peek by remember { mutableStateOf<Channel?>(null) }
+    /** The channel list to go back to after choosing a group. */
+    var from by remember { mutableStateOf(Panel.CHANNELS) }
+    val press = remember { Presses { it !in PAIRED && model.settings.action(it).repeats } }
     val focus = remember { FocusRequester() }
-    val lists = panel == Panel.CHANNELS || panel == Panel.HISTORY
+    val lists = panel in listOf(Panel.CHANNELS, Panel.SMALL, Panel.GROUPS, Panel.HISTORY)
 
     val film = controller.film
     LaunchedEffect(controller.channel?.key, controller.archive, film?.key) { if (!lists) { panel = if (panel == Panel.CONTROLS) panel else Panel.BANNER; pokes++ } }
     LaunchedEffect(panel, pokes, model.popup) {
         if (panel == Panel.NONE || model.popup != null) return@LaunchedEffect
-        if (panel != Panel.BANNER && s.panelSeconds == 0) return@LaunchedEffect
+        if (!panel.passive && s.panelSeconds == 0) return@LaunchedEffect
         // Give lists longer than a glance.
         delay(maxOf(s.panelSeconds, 3) * (if (lists) 3_000L else 1_000L))
         panel = Panel.NONE
     }
-    LaunchedEffect(digits) {
-        if (digits.isEmpty()) return@LaunchedEffect
-        delay(1_600)
-        model.playNumber(digits.toInt())
-        digits = ""
-    }
     // The video holds focus unless a panel with buttons is open.
-    LaunchedEffect(panel == Panel.NONE || panel == Panel.BANNER, controller.error, model.popup) {
-        if ((panel == Panel.NONE || panel == Panel.BANNER) && controller.error == null && model.popup == null) {
+    LaunchedEffect(panel.passive, controller.error, model.popup) {
+        if (panel.passive && controller.error == null && model.popup == null) {
             // Removing the panel that had focus clears it a moment later, so ask again after that.
             repeat(4) {
                 runCatching { focus.requestFocus() }
@@ -110,17 +125,28 @@ fun FullPlayer(model: AppModel) {
     }
 
     fun run(a: PlayerAction) {
+        if (controller.film != null && a !in FOR_FILMS) return
         when (a) {
             PlayerAction.NONE -> Unit
             PlayerAction.INFO -> { panel = Panel.CONTROLS; pokes++ }
             PlayerAction.MENU -> if (controller.film != null) model.filmPlayerMenu(activity?.pictureInPicture()) else model.playerMenu(activity?.pictureInPicture())
-            PlayerAction.CHANNELS -> panel = Panel.CHANNELS
+            PlayerAction.CHANNELS -> { from = Panel.CHANNELS; panel = from }
+            PlayerAction.CHANNELS_SMALL -> { from = Panel.SMALL; panel = from }
             PlayerAction.HISTORY -> panel = Panel.HISTORY
             PlayerAction.GUIDE -> model.screen = Screen.LIVE
             PlayerAction.SEARCH -> model.screen = Screen.SEARCH
             PlayerAction.NEXT_CHANNEL -> model.zap(1)
             PlayerAction.PREVIOUS_CHANNEL -> model.zap(-1)
             PlayerAction.LAST_CHANNEL -> model.playLast()
+            PlayerAction.NEXT_INFO, PlayerAction.PREVIOUS_INFO -> if (controller.film == null) {
+                val at = peek?.takeIf { panel == Panel.PEEK }?.key ?: controller.channel?.key
+                peek = model.beside(at, if (a == PlayerAction.NEXT_INFO) 1 else -1)
+                if (peek != null) panel = Panel.PEEK
+                pokes++
+            }
+            PlayerAction.DESCRIPTION -> controller.channel?.let { c -> model.popup = Popup.About(c, model.epg[c.key]?.let { GuideLayout.current(it, controller.archive?.start ?: model.now) }) }
+            PlayerAction.LIVE -> if (controller.film == null && (controller.archive != null || controller.behind() > LATE)) controller.goLive()
+            PlayerAction.STOP -> model.stopWatching()
             PlayerAction.PROGRAMS -> controller.channel?.let { model.popup = Popup.Programs(it) }
             PlayerAction.FAVORITE -> controller.channel?.let {
                 model.say(if (it.key in model.config.favorites) "Removed from favorites." else "Added to favorites.")
@@ -140,12 +166,21 @@ fun FullPlayer(model: AppModel) {
     /** With a film there are no channels to change, so the arrows skip and everything else opens the controls. */
     fun filmKey(e: KeyEvent): Boolean {
         val way = when (e.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0 }
-        if (way == 0) return press.handle(e) { run(if (it == RemoteButton.HOLD_OK || it == RemoteButton.MENU) PlayerAction.MENU else PlayerAction.INFO) }
+        if (way == 0) return press.handle(e) { b, _ ->
+            when (b) {
+                RemoteButton.HOLD_OK, RemoteButton.MENU -> run(PlayerAction.MENU)
+                RemoteButton.PLAY, RemoteButton.REWIND, RemoteButton.FORWARD -> run(s.action(b))
+                RemoteButton.HOLD_PLAY, RemoteButton.CHANNEL_UP, RemoteButton.CHANNEL_DOWN -> Unit
+                else -> run(PlayerAction.INFO)
+            }
+        }
         val n = e.nativeKeyEvent.repeatCount
         // Holding skips again and again, in bigger steps the longer it's held.
         if (e.type == KeyEventType.KeyDown && n % 4 == 0) skip(way * s.skipSeconds * (if (n > 40) 10 else if (n > 16) 4 else 1))
         return true
     }
+
+    OnHoldBack(model) { run(s.action(RemoteButton.HOLD_BACK)) }
 
     Box(
         Modifier.fillMaxSize()
@@ -159,32 +194,32 @@ fun FullPlayer(model: AppModel) {
             }
             .focusRequester(focus)
             .onKeyEvent { e ->
-                if (controller.error != null || (panel != Panel.NONE && panel != Panel.BANNER)) return@onKeyEvent false
+                if (controller.error != null || !panel.passive) return@onKeyEvent false
                 val down = e.type == KeyEventType.KeyDown
                 val digit = digitOf(e.key)
+                val added = s.keys[e.nativeKeyEvent.keyCode]
                 when {
+                    added != null -> { if (down && (e.nativeKeyEvent.repeatCount == 0 || added.repeats)) run(added); true }
                     digit != null && film == null -> { if (down && digits.length < 5) digits += digit; true }
-                    film != null && (e.key == Key.ChannelUp || e.key == Key.ChannelDown) -> true
-                    e.key == Key.ChannelUp -> { if (down) model.zap(1); true }
-                    e.key == Key.ChannelDown -> { if (down) model.zap(-1); true }
-                    e.key == Key.MediaPlayPause || e.key == Key.MediaPlay || e.key == Key.MediaPause -> { if (down) run(PlayerAction.PAUSE); true }
-                    e.key == Key.MediaRewind -> { if (down) skip(-s.skipSeconds); true }
-                    e.key == Key.MediaFastForward -> { if (down) skip(s.skipSeconds); true }
                     film != null -> filmKey(e)
-                    else -> press.handle(e) { run(s.action(it)) }
+                    else -> press.handle(e) { b, _ ->
+                        val other = peek?.takeIf { panel == Panel.PEEK }
+                        if (b == RemoteButton.OK && other != null) { if (other.key != controller.channel?.key) model.play(other); panel = Panel.BANNER } else run(s.action(b))
+                    }
                 }
             }
             .focusable()
-            .pointerInput(Unit) { detectTapGestures(onLongPress = { run(PlayerAction.MENU) }) { panel = if (panel == Panel.NONE || panel == Panel.BANNER) Panel.CONTROLS else Panel.NONE; pokes++ } },
+            .pointerInput(Unit) { detectTapGestures(onLongPress = { run(PlayerAction.MENU) }) { panel = if (panel.passive) Panel.CONTROLS else Panel.NONE; pokes++ } },
     ) {
-        VideoSurface(model, Modifier.fillMaxSize(), focusRetry = true)
+        val small = !model.inPip && film == null && (panel == Panel.SMALL || (panel == Panel.GROUPS && from == Panel.SMALL))
+        Box(Modifier.fillMaxSize().background(if (small) Ink.Ground else Color.Black))
+        // The same call either way, or the picture would start over each time it changes size.
+        VideoSurface(model, if (small) Modifier.align(Alignment.TopEnd).padding(top = 48.dp, end = 48.dp).fillMaxWidth(0.52f).aspectRatio(16f / 9f) else Modifier.fillMaxSize(), focusRetry = true)
         if (model.inPip) return@Box
         controller.notice?.let { NoticeBar(it, Modifier.align(Alignment.TopCenter).padding(top = 32.dp)) }
-        if (digits.isNotEmpty()) Box(Modifier.align(Alignment.TopStart).padding(48.dp).background(Ink.Bar, RoundedCornerShape(12.dp)).padding(horizontal = 24.dp, vertical = 12.dp)) {
-            Label(digits, 28 to 40, weight = FontWeight.SemiBold)
-        }
+        Digits(digits, Modifier.align(Alignment.TopStart).padding(48.dp)) { model.playNumber(it); digits = "" }
         val shade = Ink.Ground.copy(alpha = s.panelOpacity / 100f)
-        if (panel != Panel.NONE && s.clockInPlayer) Box(Modifier.align(Alignment.TopEnd).padding(28.dp).background(shade, RoundedCornerShape(10.dp)).padding(horizontal = 14.dp, vertical = 8.dp)) {
+        if (panel != Panel.NONE && s.clockInPlayer && !small) Box(Modifier.align(Alignment.TopEnd).padding(28.dp).background(shade, RoundedCornerShape(10.dp)).padding(horizontal = 14.dp, vertical = 8.dp)) {
             Label(clock(model.now), 16 to 20, weight = FontWeight.SemiBold)
         }
         val keepOpen = Modifier.onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) pokes++; false }
@@ -201,12 +236,29 @@ fun FullPlayer(model: AppModel) {
                     if (panel == Panel.CONTROLS) Controls(model, c, activity, ::skip) { run(it) }
                 }
             }
-            Panel.CHANNELS, Panel.HISTORY -> {
-                val list = if (panel == Panel.CHANNELS) model.visibleChannels() else remember(model.config.history, model.channels) {
+            Panel.PEEK -> peek?.let { c ->
+                LoadEpg(model, c)
+                Column(Modifier.align(Alignment.BottomStart).then(keepOpen).fillMaxWidth().background(shade).padding(horizontal = if (tv) 48.dp else 28.dp, vertical = 22.dp), Arrangement.spacedBy(16.dp)) {
+                    Banner(model, c)
+                    if (tv) Label("Press OK to watch", 14 to 17, color = Ink.Muted)
+                }
+            }
+            Panel.GROUPS -> Box(keepOpen) { GroupColumn(model, { panel = from }, shade) }
+            Panel.CHANNELS, Panel.SMALL, Panel.HISTORY -> {
+                val list = if (panel != Panel.HISTORY) model.visibleChannels() else remember(model.config.history, model.channels) {
                     model.config.history.mapNotNull { model.channel(it) }
                 }
-                Column(Modifier.then(keepOpen).width(if (tv) 470.dp else 360.dp).fillMaxHeight().background(shade).padding(horizontal = 14.dp)) {
-                    ChannelPanel(model, if (panel == Panel.CHANNELS) "Channels" else "Recent channels", list) { panel = Panel.NONE }
+                val toGroups = Modifier.onPreviewKeyEvent { e ->
+                    if (panel == Panel.HISTORY || e.key != Key.DirectionLeft) return@onPreviewKeyEvent false
+                    // Ignore the Left that opened this list, if it's still being held.
+                    if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) panel = Panel.GROUPS
+                    true
+                }
+                Column(Modifier.then(keepOpen).then(toGroups).width(if (tv) 470.dp else 360.dp).fillMaxHeight().background(if (small) Ink.Ground else shade).padding(horizontal = 14.dp)) {
+                    ChannelPanel(model, if (panel == Panel.HISTORY) "History" else viewName(model), list) { panel = Panel.NONE }
+                }
+                if (small) controller.channel?.let { c ->
+                    Column(Modifier.align(Alignment.BottomEnd).fillMaxWidth(0.52f).padding(end = 48.dp, bottom = 40.dp)) { Banner(model, c) }
                 }
             }
         }
@@ -217,7 +269,8 @@ fun FullPlayer(model: AppModel) {
 private fun Banner(model: AppModel, c: Channel) {
     val controller = model.player
     val guide = model.epg[c.key].orEmpty()
-    val span = controller.archive
+    val on = c.key == controller.channel?.key
+    val span = controller.archive.takeIf { on }
     val now = GuideLayout.current(guide, model.now)
     val next = GuideLayout.next(guide, model.now)
     Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -226,7 +279,7 @@ private fun Banner(model: AppModel, c: Channel) {
             Label(if (model.settings.showNumbers) "${c.number}  ${c.name}" else c.name, 15 to 19, color = Ink.Muted, lines = 1)
             Label(if (span != null) controller.archiveTitle else now?.title ?: "No guide for this channel", 20 to 28, weight = FontWeight.SemiBold, lines = 1)
             val behind = polled(controller, 1_000) { controller.behind() }
-            if (behind > LATE) Label("${time(behind)} behind live", 14 to 17, color = Ink.Focus)
+            if (on && behind > LATE) Label("${time(behind)} behind live", 14 to 17, color = Ink.Focus)
             if (span != null) Label("Catch-up from ${clock(span.start)}", 14 to 17, color = Ink.Muted)
             else if (now != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -329,6 +382,17 @@ private fun Controls(model: AppModel, c: Channel, activity: MainActivity?, skip:
         if (!LocalIsTv.current) "Close" to { model.screen = Screen.LIVE } else null,
     )
     ButtonRow(buttons)
+    val recent = remember(model.config.history, model.channels) { model.config.history.filter { it != c.key }.take(10).mapNotNull { model.channel(it) } }
+    if (recent.isNotEmpty() && LocalIsTv.current) LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(recent, key = { it.key }) { x ->
+            Tap({ model.play(x) }, Modifier.height(56.dp), Ink.Card, onHold = { model.channelMenu(x) }) {
+                Row(Modifier.padding(horizontal = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                    if (x.logo.isNotBlank()) Logo(model, x, 34.dp)
+                    Label(x.name, 15 to 17, Modifier.widthIn(max = 220.dp), FontWeight.Medium, lines = 1)
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -358,39 +422,6 @@ private fun ChannelPanel(model: AppModel, title: String, list: List<Channel>, cl
         }
     }
 }
-
-/** Tells a press from a hold: a hold acts once the button repeats, a press when it's let go. */
-private class Press {
-    private var key: Key? = null
-    private var held = false
-
-    fun handle(e: KeyEvent, act: (RemoteButton) -> Unit): Boolean {
-        val (short, long) = when {
-            e.isOk() -> RemoteButton.OK to RemoteButton.HOLD_OK
-            e.key == Key.DirectionUp -> RemoteButton.UP to RemoteButton.HOLD_UP
-            e.key == Key.DirectionDown -> RemoteButton.DOWN to RemoteButton.HOLD_DOWN
-            e.key == Key.DirectionLeft -> RemoteButton.LEFT to RemoteButton.HOLD_LEFT
-            e.key == Key.DirectionRight -> RemoteButton.RIGHT to RemoteButton.HOLD_RIGHT
-            e.key == Key.Menu -> RemoteButton.MENU to RemoteButton.MENU
-            else -> return false
-        }
-        if (e.type == KeyEventType.KeyDown) {
-            if (e.nativeKeyEvent.repeatCount == 0) { key = e.key; held = false }
-            else if (key == e.key && !held) { held = true; act(long) }
-        } else if (e.type == KeyEventType.KeyUp && key == e.key) {
-            key = null
-            if (!held) act(short)
-        }
-        return true
-    }
-}
-
-private val DIGITS = listOf(
-    Key.Zero to Key.NumPad0, Key.One to Key.NumPad1, Key.Two to Key.NumPad2, Key.Three to Key.NumPad3, Key.Four to Key.NumPad4,
-    Key.Five to Key.NumPad5, Key.Six to Key.NumPad6, Key.Seven to Key.NumPad7, Key.Eight to Key.NumPad8, Key.Nine to Key.NumPad9,
-)
-
-private fun digitOf(k: Key) = DIGITS.indexOfFirst { it.first == k || it.second == k }.takeIf { it >= 0 }?.toString()
 
 /** Switches the TV to a refresh rate that fits the video, and back afterwards. */
 @Composable

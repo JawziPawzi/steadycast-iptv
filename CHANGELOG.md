@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.2
+
+- **The remote now works like TiviMate's**, in the guide and in full screen. If you're used to 3.1, the main changes in full screen are Hold Left (channel list with a small picture), Hold Right (program description), Channel + and − (info about the next or previous channel) and Hold Back (stop). Buttons you changed yourself stay as you set them.
+- **The guide goes back in time:** hold Left for past programs, and keep holding Left or Right to move by whole days.
+- **Every button can be changed**, separately for the guide and for full screen, and you can add ones that aren't listed.
+- **Tidier channel names:** Settings > TV guide > Prefixes to remove turns "US: CNN FHD" into "CNN". Suffixes work the same way.
+- **On a TV, the guide opens on Favorites** once you have some. Change it in Settings > TV guide > Open on group.
+- Recent channels appear with the player's controls, and the channel list leads to your groups.
+
 ## 3.1
 
 **Coming from 3.0 or earlier?** Steadycast has a new app ID, so Android treats it as a separate app and the update button in 3.0 can't install it. You only need to do this once:

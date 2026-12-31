@@ -5,6 +5,7 @@ How each part of the app works. To install it, see the [front page](../README.md
 - [Your first few minutes](#your-first-few-minutes)
 - [How failover works](#how-failover-works)
 - [Remote](#remote)
+- [Tidier channel names](#tidier-channel-names)
 - [Hiding groups](#hiding-groups)
 - [Groups and order of your own](#groups-and-order-of-your-own)
 - [Channels near a ZIP code](#channels-near-a-zip-code)
@@ -35,20 +36,37 @@ How each part of the app works. To install it, see the [front page](../README.md
 
 ## Remote
 
-| Button | Guide | Full screen (can be changed in Settings, Remote) |
+The buttons match TiviMate's defaults.
+
+| Button | Guide | Full screen |
 |---|---|---|
-| OK | Preview, then full screen | Info and controls |
-| Hold OK | Channel options | Menu |
-| Left | Earlier, then the groups panel | Channel list |
-| Right | Later | Last watched channel |
-| Up / Down | Move | Next / previous channel |
-| Hold Up / Down | Scroll | Recent channels / search |
-| Hold Left / Right | Scroll | TV guide / program list |
-| Numbers | | Go to a channel number |
-| Rewind / fast forward | | Skip back or forward |
-| Back | Press twice to exit | Return to the guide |
+| OK | Preview, then full screen | Info, controls and recent channels |
+| Hold OK | Menu | Player menu |
+| Left | Groups | Channel list; Left again for groups |
+| Hold Left | Past programs, then day by day | Channel list with a small picture |
+| Right | Next programs | Previous channel you watched |
+| Hold Right | Next programs, then day by day | Program description |
+| Up / Down | Previous / next row | Next / previous channel |
+| Hold Up | Scroll | History |
+| Hold Down | Scroll | Search |
+| Channel + / − | Page up / down | Info about the next / previous channel; OK watches it |
+| Play/Pause | Program description | Pause and play; hold to return to live |
+| Rewind / fast forward | Page up / down | Skip back or forward |
+| Numbers | Go to a channel number | Switch to a channel number |
+| Back | Current programs, then groups, then the menu | Return to the guide |
+| Hold Back | Return to full screen | Stop playback |
+
+Change any of them except Back and the numbers in **Settings > Remote: TV guide** and **Settings > Remote: player**. A press and a hold are set separately. **Add a button** is for ones that aren't listed, such as the color buttons, and **Restore to defaults** puts everything back.
 
 In a movie, episode or recording, Left and Right skip (hold to go faster) and OK opens the controls.
+
+## The first group
+
+On a TV, the guide opens on **Favorites**, or on all channels if you have no favorites. **Settings > TV guide > Open on group** changes that.
+
+## Tidier channel names
+
+**Settings > TV guide > Prefixes to remove** and **Suffixes to remove** turn `US: CNN FHD` into `CNN` everywhere in the app. Both list what they find in your channel names, so you can pick instead of typing. **Channel names editor** turns it all on or off. Failover, favorites and ZIP code search still go by the provider's names. To change one channel, hold OK on it and choose **Rename channel**.
 
 ## Hiding groups
 

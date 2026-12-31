@@ -1,6 +1,17 @@
 package app.steadycast.player.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,6 +68,8 @@ fun PopupHost(model: AppModel) {
                     is Popup.Choose -> ChooseBody(model, popup)
                     is Popup.Ask -> AskBody(model, popup)
                     is Popup.Programs -> ProgramsBody(model, popup)
+                    is Popup.About -> AboutBody(model, popup)
+                    is Popup.Press -> PressBody(model, popup)
                     is Popup.Move -> MoveBody(model, popup.channel)
                 }
             }
@@ -68,7 +81,7 @@ fun PopupHost(model: AppModel) {
 private fun ChooseBody(model: AppModel, p: Popup.Choose) {
     Label(p.title, 21 to 25, weight = FontWeight.SemiBold)
     if (p.note.isNotEmpty()) Label(p.note, 15 to 17, color = Ink.Muted)
-    val first = p.options.indexOfFirst { it.selected }.coerceAtLeast(0)
+    val first = p.at?.coerceIn(p.options.indices) ?: p.options.indexOfFirst { it.selected }.coerceAtLeast(0)
     val list = rememberLazyListState(first)
     val placed = remember(p) { mutableStateOf(false) }
     LazyColumn(Modifier.heightIn(max = 480.dp), list, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -109,6 +122,50 @@ private fun AskBody(model: AppModel, p: Popup.Ask) {
             if (wrong == null && model.popup === p) model.popup = null
         }
     }
+}
+
+@Composable
+private fun AboutBody(model: AppModel, a: Popup.About) {
+    val p = a.programme
+    Label(p?.title ?: a.channel.name, 21 to 25, weight = FontWeight.SemiBold)
+    if (p != null) Label("${a.channel.name}, ${day.format(Date(p.start))} ${clock(p.start)} to ${clock(p.stop)}", 15 to 17, color = Ink.Muted)
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val text = p?.description.orEmpty().ifBlank { if (p == null) "There's no guide for this program." else "The guide has no description for this program." }
+    Label(text, 16 to 19, Modifier.heightIn(max = 360.dp).verticalScroll(scroll))
+    // Close keeps the focus, so on a TV its Up and Down scroll the text.
+    val arrows = Modifier.onPreviewKeyEvent { e ->
+        val way = when (e.key) { Key.DirectionUp -> -1; Key.DirectionDown -> 1; else -> return@onPreviewKeyEvent false }
+        if (e.type == KeyEventType.KeyDown) scope.launch { scroll.animateScrollBy(way * 160f) }
+        true
+    }
+    Action("Close", Modifier.fillMaxWidth().then(arrows).autoFocus()) { model.popup = null }
+}
+
+/** Android keeps these for itself. */
+private val RESERVED = setOf(
+    android.view.KeyEvent.KEYCODE_HOME, android.view.KeyEvent.KEYCODE_POWER,
+    android.view.KeyEvent.KEYCODE_VOLUME_UP, android.view.KeyEvent.KEYCODE_VOLUME_DOWN, android.view.KeyEvent.KEYCODE_VOLUME_MUTE,
+)
+
+/** Waits for a button that isn't on the list yet. */
+@Composable
+private fun PressBody(model: AppModel, p: Popup.Press) {
+    var wrong by remember(p) { mutableStateOf<String?>(null) }
+    var down by remember(p) { mutableStateOf(0) }
+    Label(p.title, 21 to 25, weight = FontWeight.SemiBold)
+    Box(
+        Modifier.fillMaxWidth().autoFocus().onPreviewKeyEvent { e ->
+            val code = e.nativeKeyEvent.keyCode
+            if (e.key == Key.Back || code in RESERVED) return@onPreviewKeyEvent false
+            if (e.type == KeyEventType.KeyDown) down = code
+            else if (down == code) {
+                if (buttonsFor(e) != null || digitOf(e.key) != null) wrong = "${keyName(code)} is already on the list or has a fixed job. Press another."
+                else { model.popup = null; p.done(code) }
+            }
+            true
+        }.focusable(),
+    ) { Label(wrong ?: "Press the button on your remote. Press Back to cancel.", 16 to 19, color = Ink.Muted) }
 }
 
 /** Stays open while the channel moves, with the ones around it for reference. */
