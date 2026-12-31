@@ -15,6 +15,8 @@ if [ "${DEVICE:-}" = phone ]; then
   adb shell wm density 280
   adb shell settings put secure immersive_mode_confirmations confirmed
 fi
+# On a busy machine Android asks whether to close its own status bar, on top of the app. A frozen Steadycast still fails, as Android then closes it.
+adb shell settings put global hide_error_dialogs 1
 adb logcat -G 16M
 adb logcat -c
 adb shell am instrument -w "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee shots/result.txt
@@ -23,13 +25,27 @@ adb logcat -d > shots/logcat.txt
 grep SteadycastTest shots/logcat.txt
 grep -q '^OK (' shots/result.txt || exit 1
 
-# FeaturesTest leaves "Open when the device starts" on. Pretend the device just started.
+# FeaturesTest leaves "Open when the device starts" on. Restart the device and see whether it does.
 adb shell appops set "$app" SYSTEM_ALERT_WINDOW allow
-adb shell input keyevent KEYCODE_HOME
-adb root
-adb wait-for-device
-sleep 12 # Android lets an app open itself for 10 seconds after it was last on screen, which would hide a failure.
-adb shell am broadcast -f 32 -a android.intent.action.BOOT_COMPLETED -p "$app"
+# Ending a test force-stops the app, and Android tells a force-stopped app nothing until it's next opened.
+adb shell monkey -p "$app" 1 > /dev/null
 sleep 8
-adb shell dumpsys activity activities | grep -i resumedactivity | tee shots/boot.txt
-grep -q "$app" shots/boot.txt
+adb shell input keyevent KEYCODE_HOME
+sleep 3
+adb shell locksettings set-disabled true
+before=$(adb shell cat /proc/sys/kernel/random/boot_id)
+adb reboot
+for _ in $(seq 60); do
+  sleep 5
+  now=$(timeout 10 adb shell cat /proc/sys/kernel/random/boot_id 2>/dev/null)
+  [ -n "$now" ] && [ "$now" != "$before" ] || continue
+  timeout 20 adb shell dumpsys activity activities | grep -i resumedactivity > shots/boot.txt
+  if grep -q "$app" shots/boot.txt; then
+    cat shots/boot.txt
+    adb exec-out screencap -p > shots/13-after-restart.png
+    exit 0
+  fi
+done
+echo "The app didn't open after a restart. On screen: $(cat shots/boot.txt)"
+adb logcat -d > shots/logcat-restart.txt
+exit 1

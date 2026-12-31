@@ -9,6 +9,7 @@ import com.iveyc905.understudy.core.Health
 import com.iveyc905.understudy.core.Programme
 import com.iveyc905.understudy.core.Size
 import com.iveyc905.understudy.core.ThemeName
+import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -23,6 +24,14 @@ class FailoverTest : DeviceTest() {
     fun playsFromTheServerThatWorks() {
         Store(app).save(AppConfig(listOf(source)))
         assertEquals("Saved settings should read back", source, Store(app).load()!!.sources.single())
+        // A recording reads the settings while the app may be saving them.
+        val reader = thread { repeat(100) { Store(app).load() } }
+        repeat(100) {
+            Store(app).save(AppConfig(listOf(source), lastChannel = "$it"))
+            assertEquals("A read must not undo a save", "$it", Store(app).load()!!.lastChannel)
+        }
+        reader.join()
+        Store(app).save(AppConfig(listOf(source)))
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             lateinit var model: AppModel

@@ -47,9 +47,9 @@ class Store(context: Context) {
     private val gson = Gson()
 
     /** Returns null if saved settings exist but can't be read. */
-    fun load(): AppConfig? {
+    fun load(): AppConfig? = synchronized(LOCK) {
         if (!file.baseFile.exists()) return AppConfig()
-        return try {
+        try {
             val bytes = file.readFully()
             val cipher = Cipher.getInstance(CIPHER)
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, IV))
@@ -62,8 +62,7 @@ class Store(context: Context) {
     fun toJson(config: AppConfig) = gson.toJson(config).toByteArray(Charsets.UTF_8)
     fun fromJson(json: ByteArray): AppConfig = gson.fromJson(String(json, Charsets.UTF_8), AppConfig::class.java)
 
-    @Synchronized
-    fun save(config: AppConfig) {
+    fun save(config: AppConfig) = synchronized(LOCK) {
         val cipher = Cipher.getInstance(CIPHER)
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val body = cipher.doFinal(toJson(config))
@@ -93,6 +92,8 @@ class Store(context: Context) {
     }
 
     private companion object {
+        // For every Store, as a recording has its own: AtomicFile drops a save that a read overlaps.
+        val LOCK = Any()
         const val CIPHER = "AES/GCM/NoPadding"
         const val ALIAS = "config"
         const val IV = 12

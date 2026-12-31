@@ -48,6 +48,7 @@ class FeaturesTest : DeviceTest() {
             Thread.sleep(3_000)
             ui { assertTrue(model.player.skip(-10)) }
             waitFor("playback after rewinding") { model.player.playing && model.player.behind() > late + 1_000 }
+            Thread.sleep(2_000)
             shot("6-behind-live")
             ui { model.player.goLive() }
             waitFor("return to live") { model.player.playing && model.player.behind() < late }

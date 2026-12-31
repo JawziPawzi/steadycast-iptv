@@ -357,7 +357,7 @@ fun PhoneLive(model: AppModel) {
             list.isEmpty() -> Label(emptyMessage(model), modifier = Modifier.padding(20.dp), color = Ink.Muted)
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp)) {
-            if (near != null) nearChannels(model, near) { if (model.settings.externalPlayer) model.playOutside(it) else model.play(it) }
+            if (near != null) nearChannels(model, near, 12.dp) { if (model.settings.externalPlayer) model.playOutside(it) else model.play(it) }
             items(list, key = { it.key }) { c ->
                 LoadEpg(model, c)
                 PhoneRow(model, c, c.key == playing?.key)

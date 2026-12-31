@@ -126,11 +126,12 @@ private fun MoveBody(model: AppModel, c: Channel) {
             Label(x.name, 16 to 18, Modifier.fillMaxWidth().background(if (me) Ink.Raised else Ink.Card, RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 8.dp), if (me) FontWeight.SemiBold else FontWeight.Normal, if (me) Ink.Text else Ink.Muted, 1)
         }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Action("Up", Modifier.weight(1f).autoFocus()) { model.move(c, at - 1) }
-        Action("Down", Modifier.weight(1f)) { model.move(c, at + 1) }
-        Action("Top", Modifier.weight(1f)) { model.move(c, 0) }
-        Action("Bottom", Modifier.weight(1f)) { model.move(c, list.size) }
+    val moves = listOf("Up" to at - 1, "Down" to at + 1, "Top" to 0, "Bottom" to list.size)
+    // Four in a row cut their labels off on a phone.
+    moves.chunked(if (LocalIsTv.current) 4 else 2).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            row.forEach { (name, to) -> Action(name, Modifier.weight(1f).then(if (name == "Up") Modifier.autoFocus() else Modifier)) { model.move(c, to) } }
+        }
     }
     // On a TV the highlight shows where the remote is, so only one button can have it.
     Action("Done", Modifier.fillMaxWidth(), main = !LocalIsTv.current) { model.popup = null }
