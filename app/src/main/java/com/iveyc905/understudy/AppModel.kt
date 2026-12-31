@@ -386,6 +386,23 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         publishChannels()
     }
 
+    fun checkForUpdate() {
+        if (Updater.busy) return
+        viewModelScope.launch {
+            val r = Updater.check() ?: return@launch
+            popup = Popup.Choose(
+                "Steadycast ${r.version} is available", listOf(
+                    Popup.Option("Download and install") {
+                        // Installing closes the app, and would cut a recording short.
+                        if (Recordings.list.any { it.state == RecordingState.RECORDING }) say("Wait until the recording finishes, then update.")
+                        else viewModelScope.launch { Updater.install(getApplication(), r) }
+                    },
+                    Popup.Option("Not now") {},
+                ), "You have ${BuildConfig.VERSION_NAME}." + if (r.size > 0) " The download is ${(r.size + 999_999) / 1_000_000} MB." else "",
+            )
+        }
+    }
+
     // Channels near a ZIP code
 
     /** Loaded the first time someone searches for a ZIP code. */

@@ -26,6 +26,8 @@ No servers, channels or playlists are included. Use it with sources you have the
 
 Download it from **Releases**. Open the APK on a phone, or run `adb install steadycast-3.0.apk` for a TV.
 
+After that, **Settings > About > Check for updates** in the app downloads and installs new versions. Android asks you to allow installs from Steadycast the first time. This needs the repo to be public.
+
 Every push to `main` also builds one: open **Actions**, pick the latest **Build APK** run, and download `steadycast` under Artifacts. To publish a release, raise `versionName` in `app/build.gradle.kts` and push to `main`.
 
 ## Set up a signing key
@@ -112,7 +114,7 @@ Set a PIN in **Settings > Parental controls**, then hold OK on a channel or grou
 
 ## Privacy
 
-Logins are encrypted on the device with an Android Keystore key and left out of backups. There are no ads, analytics or trackers. Besides internet access, permissions are only for recording (alarms, a notification, staying awake) and for opening at startup if you turn that on. Channel logos and posters load from the addresses your provider gives. Many providers use plain `http`, which sends your login unencrypted; the app says so when you add one.
+Logins are encrypted on the device with an Android Keystore key and left out of backups. There are no ads, analytics or trackers. Besides internet access, permissions are only for recording (alarms, a notification, staying awake) for opening at startup if you turn that on, and for installing an update when you ask for one. The app only contacts GitHub when you check for updates. Channel logos and posters load from the addresses your provider gives. Many providers use plain `http`, which sends your login unencrypted; the app says so when you add one.
 
 ## Code
 
@@ -129,4 +131,4 @@ The package is still called `understudy`, an earlier name. Changing it would mak
 
 Run the unit tests with `./gradlew testReleaseUnitTest`. Starting the workflow by hand (**Actions > Build APK > Run workflow**) also runs the app on an emulated phone and TV against `ci/fake_server.py`, with one dead server, one that has broken streams and one that works, and saves screenshots.
 
-Instrument Sans is used under the SIL Open Font License (`FONT-LICENSE.txt`).
+Instrument Sans is used under the SIL Open Font License (`app/licenses/InstrumentSans-OFL.txt`).

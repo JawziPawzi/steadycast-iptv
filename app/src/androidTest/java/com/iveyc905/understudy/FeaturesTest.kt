@@ -1,15 +1,19 @@
 package com.iveyc905.understudy
 
+import android.accessibilityservice.AccessibilityService
 import android.os.Process
 import android.util.Log
 import android.view.KeyEvent
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.iveyc905.understudy.core.Fetcher
 import com.iveyc905.understudy.core.Film
 import com.iveyc905.understudy.core.FilmKind
 import com.iveyc905.understudy.core.RecordingState
+import com.iveyc905.understudy.core.Release
 import java.io.File
+import java.security.MessageDigest
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -185,6 +189,22 @@ class FeaturesTest : DeviceTest() {
             }
             ui { model.back() }
             waitFor("multiview to close") { model.screen == Screen.LIVE && model.multi.tiles.isEmpty() }
+
+            // Updating, up to Android's own question
+            val own = File(app.applicationInfo.sourceDir)
+            val hash = MessageDigest.getInstance("SHA-256").digest(own.readBytes()).joinToString("") { "%02x".format(it) }
+            val local = Fetcher { own.inputStream() }
+            val good = Release("9.0", "https://github.com/", own.length(), hash)
+            runBlocking { Updater.install(app, good.copy(sha256 = "0".repeat(64)), local) }
+            assertEquals("A damaged download must not be installed", "The download failed", read { Updater.note })
+            ui { model.screen = Screen.SETTINGS }
+            runBlocking { Updater.install(app, good, local) }
+            waitFor("Android to ask about the update") { keys.uiAutomation.rootInActiveWindow?.packageName?.contains("packageinstaller") == true }
+            Thread.sleep(1_500)
+            shot("12-update")
+            keys.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            waitFor("the update to be canceled") { Updater.note == "Canceled" }
+            ui { model.screen = Screen.LIVE }
 
             // ci/run_on_device.sh checks this one, because it needs the app to be closed.
             ui { model.change(model.settings.copy(startOnBoot = true)) }

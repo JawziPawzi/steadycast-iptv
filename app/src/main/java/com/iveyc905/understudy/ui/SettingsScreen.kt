@@ -50,6 +50,7 @@ import com.iveyc905.understudy.Popup
 import com.iveyc905.understudy.Popup.Option
 import com.iveyc905.understudy.Recordings
 import com.iveyc905.understudy.Screen
+import com.iveyc905.understudy.Updater
 import com.iveyc905.understudy.core.Accent
 import com.iveyc905.understudy.core.ClockStyle
 import com.iveyc905.understudy.core.Picture
@@ -154,6 +155,7 @@ private fun sections(m: AppModel, backup: () -> Unit, restore: () -> Unit): List
         ) + c.reminders.map { r -> Item(r.title, "${dayAndTime(r.start)}", "${r.channelName}. OK removes it.") { m.forget(r) } }),
         Section("About", listOf(
             Item("Steadycast", "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", "No ads, accounts or tracking.") {},
+            Item("Check for updates", Updater.note, "Downloads the latest version from GitHub. Your servers and settings stay.") { m.checkForUpdate() },
         )),
     )
 }

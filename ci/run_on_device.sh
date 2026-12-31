@@ -8,6 +8,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 # Asked for on the first recording. The system's own question would cover the app.
 adb shell pm grant "$app" android.permission.POST_NOTIFICATIONS
+adb shell appops set "$app" REQUEST_INSTALL_PACKAGES allow
 if [ "${DEVICE:-}" = phone ]; then
   # The emulator draws in software, and a full-size phone screen leaves nothing for the app.
   adb shell wm size 720x1600
