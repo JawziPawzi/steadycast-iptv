@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.6
+
+- **Channels are there when you open the app:** the channel list and guide are saved on the device and shown right away, while the latest ones load behind them.
+- **Works while your provider's list is down:** you keep your channels from last time and can play any whose stream still works. The app says when they're from, and updates them once the server is back.
+- If a refresh fails, the guide you had stays on screen.
+
 ## 3.5
 
 - **Automatic backups:** every day, every 3 days or every week, to the device or a USB drive. They're locked with your password, and older ones are deleted for you. Turn them on in the new **Settings > Backup**.

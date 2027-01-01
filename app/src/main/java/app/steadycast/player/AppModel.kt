@@ -42,6 +42,7 @@ import app.steadycast.player.core.Recording
 import app.steadycast.player.core.RecordingState
 import app.steadycast.player.core.TvArea
 import app.steadycast.player.core.Reminder
+import app.steadycast.player.core.SavedLists
 import app.steadycast.player.core.Schedule
 import app.steadycast.player.core.Settings
 import app.steadycast.player.core.SortBy
@@ -51,7 +52,10 @@ import app.steadycast.player.core.SourceSession
 import app.steadycast.player.core.Span
 import app.steadycast.player.core.StartOn
 import java.io.File
+import java.text.DateFormat
+import java.util.Date
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -98,6 +102,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Channels whose whole guide someone has looked at, past days included. */
     private val epgFull = HashSet<String>()
     private val epgGate = Semaphore(3)
+    /** Null if the settings couldn't be read, as the key is in them. */
+    private var lists: SavedLists? = null
+    /** Sources whose channels came from a server since the last try, and not from an earlier time. */
+    private val fresh = HashSet<String>()
+    private val triedAt = HashMap<String, Long>()
     private val saveLock = Mutex()
     private var watcher: Job? = null
 
@@ -171,6 +180,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     "The latest ones couldn't be read, so these are from an earlier time you opened the app. Recent changes may be missing.",
                 )
             }
+            if (loaded != null) {
+                if (config.listKey.isEmpty()) update(config.copy(listKey = SavedLists.newKey()))
+                lists = SavedLists(File(app.noBackupFilesDir, "lists"), config.listKey)
+                forgetLists()
+            }
             ready = true
             showFirstGroup()
             config.sources.forEach { reload(it) }
@@ -190,6 +204,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 backups.runIfDue()
                 delay(20_000)
                 if (++ticks % 3 == 0) recheckFailed()
+                if (ticks % 30 == 0) saveGuides()
             }
         }
         player.resume()
@@ -201,6 +216,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         saveProgress()
         player.stop()
         multi.stop()
+        saveGuides()
         unlocked = false
     }
 
@@ -661,7 +677,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun allProgrammes(c: Channel): List<Programme> {
         val s = sessions[c.sourceId] ?: return emptyList()
-        return shifted(c, withContext(Dispatchers.IO) { runCatching { s.allProgrammes(c) }.getOrDefault(emptyList()) })
+        return shifted(c, withContext(Dispatchers.IO) { runCatching { s.allProgrammes(c) }.getOrElse { s.known(c) } })
     }
 
     // Locks
@@ -736,17 +752,18 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     // Backup
 
-    suspend fun makeBackup(password: String): ByteArray = withContext(Dispatchers.Default) { Backup.seal(store.toJson(config.copy(backup = BackupPlan())), password) }
+    suspend fun makeBackup(password: String): ByteArray = withContext(Dispatchers.Default) { Backup.seal(store.toJson(config.copy(backup = BackupPlan(), listKey = "")), password) }
 
     /** Returns false for a wrong password or a file that isn't a backup. */
     suspend fun restoreBackup(file: ByteArray, password: String): Boolean {
         val next = withContext(Dispatchers.Default) { Backup.open(file, password)?.let { runCatching { store.fromJson(it) }.getOrNull() } } ?: return false
         player.clear()
         loads.values.forEach { it.cancel() }
-        loads.clear(); sessions.clear(); bySource.clear(); guideProblems.clear(); epg.clear(); epgAt.clear()
+        loads.clear(); sessions.clear(); bySource.clear(); guideProblems.clear(); epg.clear(); epgAt.clear(); fresh.clear()
         library.reset()
         customGroup = null
-        update(next.copy(backup = config.backup))
+        update(next.copy(backup = config.backup, listKey = config.listKey))
+        forgetLists()
         BootReceiver.set(getApplication(), next.settings.startOnBoot)
         player.configure(settings)
         publishChannels()
@@ -760,6 +777,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val had = c.key in epgFull
         if ((had || !full) && t - (epgAt[c.key] ?: 0) < 45 * 60_000) return
         val s = sessions[c.sourceId] ?: return
+        // While no server has answered, every row asking would only wait its turn to fail.
+        if (s.guidePerChannel && c.sourceId !in fresh) return
         epgAt[c.key] = t
         if (full) epgFull += c.key
         viewModelScope.launch {
@@ -808,6 +827,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         loads.remove(source.id)?.cancel()
         sessions.remove(source.id)
         bySource.remove(source.id)
+        fresh.remove(source.id)
         guideProblems.remove(source.id)
         library.reset()
         if (player.channel?.sourceId == source.id) player.clear()
@@ -817,6 +837,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 hiddenGroups = config.hiddenGroups.filterNot { it.startsWith(source.id + "|") }.toSet(),
             ),
         )
+        forgetLists()
         publishChannels()
         refreshStatuses()
     }
@@ -846,37 +867,44 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun reload(source: Source) {
         loads.remove(source.id)?.cancel()
         val s = SourceSession(source, fetcher)
-        sessions[source.id] = s
+        val before = sessions.put(source.id, s)
+        fresh.remove(source.id)
+        triedAt[source.id] = System.currentTimeMillis()
         loads[source.id] = viewModelScope.launch {
             loading++
             try {
+                if (bySource[source.id] == null) showSaved(source, s)
+                else if (before?.savedChannels()?.let { s.restore(it) } == true) before.savedGuide()?.let { s.restoreGuide(it) }
                 val list = withContext(Dispatchers.IO) { s.loadChannels() }
                 problem = null
                 bySource[source.id] = list
                 loadedAt[source.id] = System.currentTimeMillis()
+                fresh += source.id
                 noteGroups(source.id, list)
-                epg.keys.filter { it.startsWith(source.id + "|") }.forEach { epg.remove(it); epgAt.remove(it) }
+                refill(source, s)
                 publishChannels()
                 refreshStatuses()
                 openLastChannel()
+                lists?.let { l -> withContext(Dispatchers.IO) { s.savedChannels()?.let { l.keep(source.id, it) } } }
                 val result = withContext(Dispatchers.IO) { runCatching { s.loadGuide() } }
                 val guide = result.getOrDefault(false)
                 val wrong = when {
-                    result.isFailure -> "${source.name}: its TV guide couldn't be loaded."
+                    result.isFailure -> "${source.name}: its TV guide couldn't be ${if (s.savedGuide() == null) "loaded" else "updated"}."
                     s.guideCut -> "${source.name}: part of its TV guide couldn't be read, so some programs are missing."
                     else -> null
                 }
                 if (wrong == null) guideProblems.remove(source.id) else if (guideProblems.put(source.id, wrong) != wrong) say(wrong)
                 if (guide) {
-                    epgAt.keys.removeAll { it.startsWith(source.id + "|") && epg[it].isNullOrEmpty() }
+                    if (s.guidePerChannel) epgAt.keys.removeAll { it.startsWith(source.id + "|") && epg[it].isNullOrEmpty() } else refill(source, s)
                     guideVersion++
+                    if (!s.guidePerChannel) lists?.let { l -> withContext(Dispatchers.IO) { s.savedGuide()?.let { l.keep(source.id, it) } } }
                 }
                 withContext(Dispatchers.IO) { s.checkExpiry() }
                 warnOfExpiry(source)
             } catch (e: LoginRejectedException) {
-                problem = if (source.endpoints.any { s.pool.status(it.id).expired }) "${source.name}: your subscription has expired." else "${source.name}: the server didn't accept that login."
+                problem = if (source.endpoints.any { s.pool.status(it.id).expired }) "${source.name}: your subscription has expired.${fromBefore(source, s)}" else "${source.name}: the server didn't accept that login.${fromBefore(source, s)}"
             } catch (e: java.io.IOException) {
-                problem = "${source.name}: none of its servers responded."
+                problem = "${source.name}: none of its servers responded.${fromBefore(source, s)}"
             } finally {
                 loading--
                 // Favorites can all be from a server that's gone. Don't open on an empty guide.
@@ -887,6 +915,55 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 refreshStatuses()
             }
         }
+    }
+
+    /** Puts the last run's channels and guide on screen, so there's no waiting for a server, or for one that's down. */
+    private suspend fun showSaved(source: Source, s: SourceSession) {
+        val l = lists ?: return
+        val saved = withContext(Dispatchers.IO) { l.channels(source.id) } ?: return
+        if (!s.restore(saved)) return
+        bySource[source.id] = saved.channels
+        publishChannels()
+        openLastChannel()
+        // Guides can be big, and the server needn't wait for this.
+        viewModelScope.launch {
+            val guide = withContext(Dispatchers.IO) { l.guide(source.id, System.currentTimeMillis() - 3 * 86_400_000L) } ?: return@launch
+            if (sessions[source.id] !== s || !s.restoreGuide(guide)) return@launch
+            refill(source, s)
+            guideVersion++
+        }
+    }
+
+    private fun fromBefore(source: Source, s: SourceSession) = s.savedChannels()?.takeIf { bySource[source.id] != null }
+        ?.let { " Showing its channels from ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it.at))}." }.orEmpty()
+
+    /** Goes back to what [s] knows, and lets every channel ask for more. Rows keep their programs meanwhile. */
+    private fun refill(source: Source, s: SourceSession) {
+        val mine = source.id + "|"
+        epgAt.keys.removeAll { it.startsWith(mine) }
+        val wanted = epg.keys.filter { it.startsWith(mine) } + s.lookedUp()
+        if (wanted.isEmpty()) return
+        val all = bySource[source.id].orEmpty().associateBy { it.key }
+        for (k in wanted.toSet()) {
+            val c = all[k]
+            val list = c?.let { s.known(it) }.orEmpty()
+            if (c == null || list.isEmpty()) epg.remove(k) else epg[k] = shifted(c, list)
+        }
+    }
+
+    /** Not tied to the screen, which may be closing. */
+    private fun saveGuides() {
+        val l = lists ?: return
+        val changed = sessions.values.filter { it.unsaved }.ifEmpty { return }
+        CoroutineScope(Dispatchers.IO).launch {
+            changed.forEach { s -> s.unsaved = false; s.savedGuide()?.let { l.keep(s.source.id, it) } }
+        }
+    }
+
+    private fun forgetLists() {
+        val l = lists ?: return
+        val ids = config.sources.map { it.id }
+        viewModelScope.launch(Dispatchers.IO) { l.only(ids) }
     }
 
     /** When the login a server uses ends, or null if the server doesn't say. Reads [statuses], so the screen keeps up. */
@@ -948,11 +1025,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun refreshStale() {
-        if (settings.refreshHours == 0) return
-        val limit = settings.refreshHours * 3_600_000L
         // Don't swap the server list out from under something that's playing from it.
         if (player.film != null || multi.tiles.isNotEmpty()) return
-        config.sources.filter { s -> loadedAt[s.id]?.let { now - it > limit } == true && loads[s.id]?.isActive != true }.forEach { reload(it) }
+        // A server that comes back is noticed sooner, by recheckFailed. This is for a login that works again.
+        config.sources.filter { it.id !in fresh && loads[it.id]?.isActive != true && now - (triedAt[it.id] ?: now) > 10 * 60_000 }.forEach { reload(it) }
+        if (settings.refreshHours == 0) return
+        val limit = settings.refreshHours * 3_600_000L
+        config.sources.filter { s -> s.id in fresh && loadedAt[s.id]?.let { now - it > limit } == true && loads[s.id]?.isActive != true }.forEach { reload(it) }
     }
 
     private suspend fun recheckFailed() {
@@ -962,7 +1041,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (failed.isEmpty()) return
         withContext(Dispatchers.IO) { failed.forEach { (s, e) -> s.check(e) } }
         refreshStatuses()
-        config.sources.filter { bySource[it.id] == null && loads[it.id]?.isActive != true }.forEach { reload(it) }
+        if (player.film != null || multi.tiles.isNotEmpty()) return
+        config.sources.filter { s -> s.id !in fresh && loads[s.id]?.isActive != true && s.endpoints.any { statuses[it.id]?.health == Health.READY } }.forEach { reload(it) }
     }
 
     private fun refreshStatuses() {

@@ -45,6 +45,8 @@ data class AppConfig(
     val progress: Map<String, Progress> = emptyMap(),
     val settings: Settings = Settings(),
     val backup: BackupPlan = BackupPlan(),
+    /** Locks the saved channel lists and guides. Never leaves the device. */
+    val listKey: String = "",
 ) {
     companion object { const val FAVORITES = "favorites"; const val GROUPS = "channels" }
 }

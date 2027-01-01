@@ -8,6 +8,7 @@ Steadycast doesn't collect anything about you. It has no ads, analytics, tracker
 
 - Your servers and logins, encrypted with a key held by Android and left out of Android's backups.
 - Favorites, groups, history, settings and where you stopped in a movie, stored the same way.
+- Your channel lists and TV guide, so they show right away. They're encrypted, with a key kept among your settings, and left out of every backup.
 - Recordings, and the paused or rewound part of a live channel. The latter is deleted when you change channel.
 - ZIP codes you search for. The lookup happens on the device.
 

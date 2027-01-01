@@ -16,7 +16,7 @@ android {
         minSdk = 23
         targetSdk = 35
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "3.5"
+        versionName = "3.6"
         // Where the app looks for updates.
         buildConfigField("String", "REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "JawziPawzi/steadycast-iptv"}\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

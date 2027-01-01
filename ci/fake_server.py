@@ -1,6 +1,7 @@
 """Pretend Xtream servers for the emulator test. Usage: fake_server.py FILM.mp4 LIVE.ts...
 
 Port 9001 answers the API but every stream fails. Port 9002 works. Nothing listens on 9000.
+/outage?on=1 stops the API on both, and on=0 brings it back. Streams carry on.
 """
 import base64, json, struct, sys, threading, time, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -60,9 +61,16 @@ IMAGES = {f"/{kind.__name__}/{n}.png": kind(n) for kind in (poster, logo) for n 
 
 
 class Handler(BaseHTTPRequestHandler):
+    outage = False
+
     def do_GET(self):
         url = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
+        if url.path == "/outage":
+            Handler.outage = q["on"] == "1"
+            return self.reply({})
+        if url.path == "/player_api.php" and Handler.outage:
+            return self.send_error(503)
         if url.path == "/player_api.php":
             return self.reply(self.api(q))
         if url.path in IMAGES:

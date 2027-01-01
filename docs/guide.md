@@ -4,6 +4,7 @@ How each part of the app works. To install it, see the [front page](../README.md
 
 - [Your first few minutes](#your-first-few-minutes)
 - [How failover works](#how-failover-works)
+- [When your provider is down](#when-your-provider-is-down)
 - [When your subscription ends](#when-your-subscription-ends)
 - [Remote](#remote)
 - [Tidier channel names](#tidier-channel-names)
@@ -35,6 +36,16 @@ How each part of the app works. To install it, see the [front page](../README.md
 - Backups with the same login use the same channel ids. Backups with their own login, and M3U backups, are matched by channel name, so names must be the same on both.
 - Movies, episodes and recordings fail over too. A film picks up at the same place on the next server.
 - After repeated failures on every server, it stops and offers **Try again**.
+
+## When your provider is down
+
+The app saves each source's channel list and guide, and shows them as soon as it opens. The latest ones load behind them.
+
+If no server answers, you see the channels from last time, with a note saying when they're from. You can still play any channel whose stream works. The app checks again every minute while it's open.
+
+- With an M3U playlist or your own guide address, the whole guide is saved.
+- With an Xtream login, the guide is saved for the channels you've looked at, because the app asks for each one separately.
+- Movies and series aren't saved, so they need a server that answers.
 
 ## When your subscription ends
 

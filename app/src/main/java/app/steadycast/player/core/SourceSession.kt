@@ -27,6 +27,13 @@ class SourceSession(
     @Volatile var guideCut = false
         private set
     @Volatile private var xmltv: Map<String, List<Programme>>? = null
+    /** Without one guide for everything, what has been looked up so far, by channel key. */
+    private val listings = ConcurrentHashMap<String, List<Programme>>()
+    /** Whether the server is asked about each channel separately. */
+    val guidePerChannel = source.kind == SourceKind.XTREAM && source.epgUrl.isBlank()
+    /** Whether there are [listings] that haven't been saved. */
+    @Volatile var unsaved = false
+    @Volatile private var channelsAt = 0L
 
     /** Loads the channel list from the first address that works. */
     fun loadChannels(): List<Channel> = withFailover { e ->
@@ -35,8 +42,52 @@ class SourceSession(
             if (account.health == Health.REJECTED) throw LoginRejectedException("Login not accepted")
             if (account.health == Health.DOWN) throw IOException("Not responding")
         }
-        catalog(e, refresh = true).also { catalogOwner = e }
+        catalog(e, refresh = true).also { catalogOwner = e; channelsAt = now() }
     }
+
+    // What's kept from one run, or one refresh, to the next
+
+    private fun loginOf(e: Endpoint) = listOf(source.kind.name, e.id, e.url, source.userFor(e), source.passFor(e)).joinToString("\n")
+
+    /** Null until channels have loaded. */
+    fun savedChannels(): SavedChannels? {
+        val owner = catalogOwner ?: return null
+        val list = catalogs[owner.id]?.takeIf { it.isNotEmpty() } ?: return null
+        return SavedChannels(channelsAt, loginOf(owner), playlistEpg, list, source.endpoints.map { it.id }.filterTo(HashSet()) { pool.status(it).hls }, HashMap(zones))
+    }
+
+    /** Starts from an earlier list. Returns false, changing nothing, if the server it came from has been edited or removed. */
+    fun restore(c: SavedChannels): Boolean {
+        val owner = source.endpoints.firstOrNull { loginOf(it) == c.owner } ?: return false
+        catalogs[owner.id] = c.channels
+        catalogOwner = owner
+        channelsAt = c.at
+        playlistEpg = c.guideUrl
+        for (e in source.endpoints) {
+            c.zones[e.id]?.let { zones[e.id] = it }
+            if (e.id in c.hls) pool.report(e.id, pool.status(e.id).copy(hls = true))
+        }
+        return true
+    }
+
+    private fun guideFrom() = if (guidePerChannel) catalogOwner?.let { loginOf(it) }.orEmpty() else source.epgUrl.ifBlank { playlistEpg }
+
+    fun savedGuide(): SavedGuide? = (if (guidePerChannel) HashMap(listings) else xmltv)?.takeIf { it.isNotEmpty() }?.let { SavedGuide(guideFrom(), it) }
+
+    /** Goes after [restore]. Anything that has loaded since stays. */
+    fun restoreGuide(g: SavedGuide): Boolean {
+        if (g.from.isEmpty() || g.from != guideFrom()) return false
+        if (guidePerChannel) g.programmes.forEach { (k, v) -> listings.putIfAbsent(k, v) } else if (xmltv == null) xmltv = g.programmes
+        return true
+    }
+
+    /** What's known about a channel without asking a server. */
+    fun known(channel: Channel): List<Programme> = if (guidePerChannel) listings[channel.key].orEmpty() else fromGuide(channel)
+
+    /** Keys of the channels that have been looked up one at a time. */
+    fun lookedUp(): Set<String> = HashSet(listings.keys)
+
+    private fun note(channel: Channel, list: List<Programme>) = list.also { if (guidePerChannel && it.isNotEmpty()) { listings[channel.key] = it; unsaved = true } }
 
     /** Tests one address and records the result. Never throws for network trouble. */
     fun check(e: Endpoint): EndpointStatus {
@@ -153,10 +204,10 @@ class SourceSession(
     }
 
     fun programmes(channel: Channel): List<Programme> {
-        if (source.kind == SourceKind.XTREAM && source.epgUrl.isBlank()) return withFailover { e ->
+        if (guidePerChannel) return note(channel, withFailover { e ->
             val id = idOn(channel, e) ?: return@withFailover emptyList()
             xtream.shortEpg(e.url, source.userFor(e), source.passFor(e), id)
-        }
+        })
         return fromGuide(channel)
     }
 
@@ -169,7 +220,7 @@ class SourceSession(
                 xtream.fullEpg(e.url, source.userFor(e), source.passFor(e), id)
             }
         }.getOrDefault(emptyList())
-        return table.ifEmpty { programmes(channel) }
+        return if (table.isEmpty()) programmes(channel) else note(channel, table)
     }
 
     private fun fromGuide(channel: Channel): List<Programme> {
