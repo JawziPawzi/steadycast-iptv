@@ -3,6 +3,7 @@ package app.steadycast.player
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.steadycast.player.core.Settings
 import java.io.File
 import java.net.URL
 import org.junit.Assert.assertEquals
@@ -25,7 +26,8 @@ class SavedListsTest : DeviceTest() {
     fun channelsAndGuideSurviveAnOutage() {
         val dir = File(app.noBackupFilesDir, "lists")
         dir.deleteRecursively()
-        Store(app).save(AppConfig(listOf(source)))
+        // This may run last, and ci/run_on_device.sh then restarts the device to see the app open.
+        Store(app).save(AppConfig(listOf(source), settings = Settings(startOnBoot = true)))
         fun saved(kind: String) = dir.listFiles().orEmpty().any { it.name.endsWith(".$kind") }
         open { model ->
             waitFor("channels") { model.channels.size == 12 }

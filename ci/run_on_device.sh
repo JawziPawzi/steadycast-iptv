@@ -44,7 +44,7 @@ echo "The recording carried on after the app was ended: process $old, then $(adb
 adb shell am force-stop "$app"
 adb shell "run-as $app rm files/recordings.json"
 
-# FeaturesTest leaves "Open when the device starts" on. Restart the device and see whether it does.
+# The last tests leave "Open when the device starts" on. Restart the device and see whether it does.
 adb shell appops set "$app" SYSTEM_ALERT_WINDOW allow
 # Ending a test force-stops the app, and Android tells a force-stopped app nothing until it's next opened.
 adb shell monkey -p "$app" 1 > /dev/null
