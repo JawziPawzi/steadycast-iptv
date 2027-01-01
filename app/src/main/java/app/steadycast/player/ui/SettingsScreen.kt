@@ -2,8 +2,6 @@ package app.steadycast.player.ui
 
 import android.app.Application
 import android.content.ActivityNotFoundException
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -88,7 +86,7 @@ private fun <T> AppModel.choice(title: String, now: T, all: List<T>, name: (T) -
 private val LANGUAGES = listOf("", "en", "es", "fr", "de", "it", "pt", "nl", "pl", "sv", "no", "da", "fi", "tr", "ar", "hi", "ru", "uk", "el", "ro", "zh", "ja", "ko", "vi", "so", "hmn")
 private fun languageName(code: String) = Locale.forLanguageTag(code).getDisplayLanguage(Locale.getDefault()).ifBlank { code }
 
-private fun sections(m: AppModel, tv: Boolean, backup: () -> Unit, restore: () -> Unit): List<Section> {
+private fun sections(m: AppModel, backup: () -> Unit, restore: () -> Unit): List<Section> {
     val s = m.settings
     val c = m.config
     return listOf(
@@ -171,7 +169,7 @@ private fun sections(m: AppModel, tv: Boolean, backup: () -> Unit, restore: () -
         Section("Reminders", listOf(
             m.toggle("Switch channel automatically", s.reminderSwitches, "Otherwise the app asks first. Reminders only work while the app is open.") { copy(reminderSwitches = it) },
         ) + c.reminders.map { r -> Item(r.title, "${dayAndTime(r.start)}", "${r.channelName}. OK removes it.") { m.forget(r) } }),
-        Section("Backup", m.backupItems(tv, backup, restore)),
+        Section("Backup", m.backupItems(backup, restore)),
         Section("About", listOf(
             Item("Steadycast", "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", "No ads, accounts or tracking.") {},
             Item("Check for updates", Updater.note, "Downloads the latest version from GitHub. Your servers and settings stay.") { m.checkForUpdate() },
@@ -190,30 +188,26 @@ private fun AppModel.askToOpen(file: ByteArray?, password: String = "") {
 private fun often(days: Int) = when (days) { 0 -> "Off"; 1 -> "Every day"; 7 -> "Every week"; else -> "Every $days days" }
 private fun dateAndTime(t: Long) = java.text.SimpleDateFormat("MMM d", Locale.getDefault()).format(java.util.Date(t)) + ", " + clock(t)
 
-private fun AppModel.backupItems(tv: Boolean, backup: () -> Unit, restore: () -> Unit): List<Item> {
+private fun AppModel.backupItems(backup: () -> Unit, restore: () -> Unit): List<Item> {
     val b = backups
     val p = config.backup
     val places = b.places()
-    return listOfNotNull(
+    return listOf(
         Item("Automatic backup", often(p.every), "Saves your servers, favorites and settings while the app is open.") {
             popup = Popup.Choose("Automatic backup", listOf(0, 1, 3, 7).map { days ->
                 Option(often(days), selected = days == p.every) {
                     if (days == 0 || p.password.isNotEmpty()) b.change { copy(every = days) }
-                    else backupPassword { b.change { copy(every = days) }; backupPlace(tv) }
+                    else backupPassword { b.change { copy(every = days) }; backupPlace() }
                 }
             })
         },
-        Item("Save to", if (p.drive) "Google Drive" else places[p.place.coerceIn(places.indices)].first) { backupPlace(tv) },
-        choiceOfPlan("Backups to keep", p.keep, listOf(3, 5, 10, 20), "Older ones from this device are deleted.") { copy(keep = it) },
+        Item("Save to", places.getOrNull(p.place)?.first ?: "Unplugged") { backupPlace() },
+        choiceOfPlan("Backups to keep", p.keep, listOf(3, 5, 10, 20), "Older ones are deleted.") { copy(keep = it) },
         Item("Backup password", if (p.password.isEmpty()) "Not set" else "Set", "Needed to restore. Backups already made keep the password they had.") { backupPassword {} },
-        if (b.drive == null) null else Item("Google Drive", if (p.token.isEmpty()) "Not signed in" else "Signed in", "The app can only see files it made itself.") {
-            if (p.token.isEmpty()) signInToDrive(tv) {}
-            else popup = Popup.Choose("Sign out of Google Drive?", listOf(Option("Sign out") { b.signOut(); say("Signed out.") }, Option("Cancel") {}), "Automatic backups to Google Drive stop. The ones already there stay.")
-        },
         Item("Back up now", if (b.busy) "Working" else if (p.madeAt > 0) dateAndTime(p.madeAt) else "Never", p.problem) {
             if (p.password.isEmpty()) backupPassword { b.run() } else b.run()
         },
-        Item("Restore an automatic backup", note = "On a new device, " + (if (b.drive != null) "sign in to Google Drive first." else "use Restore from a file.")) { pickBackup() },
+        Item("Restore an automatic backup", note = "From the ones this device made.") { pickBackup() },
         Item("Back up to a file", note = "Saves everything, including server logins, in a file locked with a password.", press = backup),
         Item("Restore from a file", note = "Replaces what's set up now.", press = restore),
     )
@@ -223,53 +217,23 @@ private fun <T> AppModel.choiceOfPlan(title: String, now: T, all: List<T>, note:
     Item(title, "$now", note) { popup = Popup.Choose(title, all.map { o -> Option("$o", selected = o == now) { backups.change { set(o) } } }, note) }
 
 private fun AppModel.backupPassword(then: () -> Unit) {
-    popup = Popup.Ask("Backup password", "Password", note = "Backups hold your server logins, so they're locked with this. Write it down: you need it to restore on a new device.", secret = true) {
+    popup = Popup.Ask("Backup password", "Password", note = "Backups hold your server logins, so they're locked with this. Write it down: you need it to restore one.", secret = true) {
         if (it.length < 6) "Use at least 6 characters." else { backups.change { copy(password = it) }; then(); null }
     }
 }
 
-private fun AppModel.backupPlace(tv: Boolean) {
-    val p = config.backup
-    val drive = if (backups.drive == null) emptyList() else listOf(Option("Google Drive", if (p.token.isEmpty()) "You'll sign in with a code" else "", p.drive) {
-        if (p.token.isEmpty()) signInToDrive(tv) { backups.change { copy(drive = true) } } else backups.change { copy(drive = true) }
-    })
-    popup = Popup.Choose("Save backups to", drive + backups.places().mapIndexed { i, (name, _) ->
-        Option(name, "Deleted if you uninstall the app", !p.drive && p.place == i) { backups.change { copy(drive = false, place = i) } }
-    })
-}
-
-private fun AppModel.signInToDrive(tv: Boolean, then: () -> Unit) {
-    say("Asking Google for a code.")
-    var shown: Popup? = null
-    backups.signIn({ code ->
-        fun show() {
-            shown = Popup.Choose("Your code is ${code.user}", listOfNotNull(
-                if (tv) null else Option("Copy the code and open the page") {
-                    val app = getApplication<Application>()
-                    (app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Code", code.user))
-                    runCatching { app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(code.page)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    show()
-                },
-                Option("Cancel") { backups.cancelSignIn() },
-            ), "On a phone or computer, go to ${code.page.removePrefix("https://").removePrefix("www.")}, enter the code and allow access. This closes by itself.")
-            popup = shown
-        }
-        show()
-    }) { problem ->
-        if (popup === shown) popup = null
-        if (problem == null) then()
-        say(problem ?: "Signed in to Google Drive.")
-    }
+private fun AppModel.backupPlace() {
+    popup = Popup.Choose("Save backups to", backups.places().mapIndexed { i, (name, _) ->
+        Option(name, selected = config.backup.place == i) { backups.change { copy(place = i) } }
+    }, "Uninstalling the app deletes these, on a USB drive too. Back up to a file to keep one.")
 }
 
 private fun AppModel.pickBackup() {
-    say("Looking for backups.")
     viewModelScope.launch {
-        val (found, problem) = backups.find()
+        val found = backups.find()
         popup = Popup.Choose(
             if (found.isEmpty()) "No backups found" else "Restore a backup",
             if (found.isEmpty()) listOf(Option("OK") {}) else found.map { s -> Option(s.name.removePrefix("Steadycast ").removeSuffix(".bin"), s.place) { viewModelScope.launch { askToOpen(backups.read(s), config.backup.password) } } },
-            problem,
         )
     }
 }
@@ -348,7 +312,7 @@ private fun dayAndTime(t: Long) = java.text.SimpleDateFormat("EEE", Locale.getDe
 fun SettingsScreen(model: AppModel) {
     val tv = LocalIsTv.current
     val (backup, restore) = rememberBackup(model)
-    val all = sections(model, tv, backup, restore)
+    val all = sections(model, backup, restore)
     var at by remember { mutableIntStateOf(if (tv) 0 else -1) }
     if (tv) Row(Modifier.fillMaxSize()) {
         val placed = remember { mutableStateOf(false) }

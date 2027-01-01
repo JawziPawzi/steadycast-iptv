@@ -26,7 +26,7 @@ Steadycast is a free IPTV player for Android phones, Android TV, Google TV and F
 | **Finds your local channels** | Type a US ZIP code to see the local stations and cable networks in your playlist. |
 | **Multiview** | Up to four channels at once. |
 | **Parental controls** | A PIN for channels, groups, movies and series. |
-| **Automatic backups** | To your own Google Drive, the device or a USB drive, locked with a password. |
+| **Automatic backups** | Every few days, to the device or a USB drive, locked with a password. |
 | **No ads or tracking** | Your logins are encrypted on your device. |
 
 ## Screenshots

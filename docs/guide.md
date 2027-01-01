@@ -133,13 +133,10 @@ Set a PIN in **Settings > Parental controls**, then hold OK on a channel or grou
 **Settings > Backup > Automatic backup** saves your servers, favorites, groups and settings every day, every 3 days or every week. Choose a password the first time. You need it to restore, and nobody can recover it for you, so write it down.
 
 - Backups are made while the app is open. If one is due while it's closed, it's made the next time you open it.
-- **Google Drive:** the app shows a code to type at Google's page on your phone or computer. Backups go in a folder called **Steadycast backups**. The app can only see files it made itself, not the rest of your Drive.
-- **This device** or a USB drive: these are deleted if you uninstall the app, so Drive is the safer choice.
-- Each device keeps its own 5 latest unless you change **Backups to keep**.
-- **On a new device:** choose **Google Drive** to sign in, then **Restore an automatic backup**.
+- They go to the device or a USB drive. The latest 5 are kept unless you change **Backups to keep**.
+- **Restore an automatic backup** goes back to one of them.
+- Uninstalling the app deletes them, on a USB drive too. Before you uninstall or move to another device, choose **Back up to a file** and save it somewhere else.
 - Recordings and imported playlist files aren't included.
-
-**Back up to a file** makes a single backup whenever you want one.
 
 ## Open when the device starts
 

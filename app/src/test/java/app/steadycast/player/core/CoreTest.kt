@@ -202,6 +202,17 @@ class CoreTest {
         assertEquals(all, Lineup.ordered(all, emptyList()) { it.category })
     }
 
+    @Test fun whenBackupsAreDue() {
+        val day = BackupPlan.DAY
+        val p = BackupPlan(every = 3, password = "secret")
+        assertTrue(p.due(10 * day))
+        assertFalse(p.copy(every = 0).due(10 * day)); assertFalse(p.copy(password = "").due(10 * day))
+        assertFalse(p.copy(madeAt = 8 * day).due(10 * day)); assertTrue(p.copy(madeAt = 7 * day).due(10 * day))
+        val failed = p.copy(problem = "No", triedAt = 10 * day)
+        assertFalse("Waits an hour", failed.due(10 * day + 60_000)); assertTrue(failed.due(10 * day + BackupPlan.HOUR))
+        assertTrue("The clock was wrong", p.copy(madeAt = 99 * day).due(10 * day))
+    }
+
     @Test fun savedCopies() {
         val dir = java.nio.file.Files.createTempDirectory("copies").toFile()
         val main = java.io.File(dir, "config")
