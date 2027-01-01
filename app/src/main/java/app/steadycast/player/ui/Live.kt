@@ -14,7 +14,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import coil.compose.AsyncImage
-import app.steadycast.player.core.Groups
 import app.steadycast.player.core.Size
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -107,13 +106,13 @@ private fun emptyMessage(model: AppModel) = when {
 
 @Composable
 private fun Filters(model: AppModel) {
-    val categories = remember(model.shown) { model.shown.map { it.category }.filter { it.isNotBlank() }.distinct() }
+    val groups = remember(model.shown, model.config.groupOrders) { model.liveGroups() }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Chip("All", model.category == null && !model.favoritesOnly && !model.recentOnly && model.customGroup == null) { model.show() } }
         item { Chip("Favorites", model.favoritesOnly) { model.show(favorites = true) } }
         item { Chip("Recent", model.recentOnly) { model.show(recent = true) } }
         items(model.config.customGroups) { g -> Chip(g.name, model.customGroup == g.id, { model.customGroupMenu(g) }) { model.show(custom = g.id) } }
-        items(categories) { c -> Chip(model.groupName(c), model.category == c) { model.show(group = c) } }
+        items(groups) { g -> Chip(model.groupName(g.name), model.category == g.name, { model.groupMenu(g) }) { model.show(group = g.name) } }
     }
 }
 
@@ -404,7 +403,7 @@ private fun GuideHeader(model: AppModel, focused: Pair<Channel, Programme?>?) {
 
 @Composable
 fun GroupColumn(model: AppModel, close: () -> Unit, background: Color = Ink.Bar) {
-    val groups = remember(model.shown) { Groups.of(model.shown).filter { it.name.isNotBlank() }.distinctBy { it.name } }
+    val groups = remember(model.shown, model.config.groupOrders) { model.liveGroups() }
     val placed = remember { mutableStateOf(false) }
     val mine = model.config.customGroups
     val at = when {
@@ -436,7 +435,7 @@ fun GroupColumn(model: AppModel, close: () -> Unit, background: Color = Ink.Bar)
         }
         itemsIndexed(groups, key = { _, g -> g.key }) { n, g ->
             val i = n + mine.size
-            GroupRow(model.groupName(g.name), g.count, at == i + 3, focusAt(i + 3)(), g.key in model.config.lockedGroups, { model.groupMenu(g.key, model.groupName(g.name)) }) { show(group = g.name) }
+            GroupRow(model.groupName(g.name), g.count, at == i + 3, focusAt(i + 3)(), g.key in model.config.lockedGroups, { model.groupMenu(g) }) { show(group = g.name) }
         }
         item { GroupRow("New group", null, false, Modifier) { model.newGroup() } }
         item { GroupRow("Manage groups", null, false, Modifier) { model.groupsOpen = false; model.screen = Screen.GROUPS } }

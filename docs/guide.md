@@ -82,6 +82,8 @@ Choose **Groups** in the guide to show or hide a provider's channel groups. Hidd
 
 Hold OK on a channel and choose **Add to a group** to make your own groups. They appear above the provider's. **Move channel** changes its place in a group, in Favorites, or among the provider's channels when **Settings > TV guide > Channel order** is set to Playlist order. **Undo channel moves** in the same place puts the provider's order back.
 
+To move a whole group, hold OK on it and choose **Move group**. That works in the guide's groups, in **Manage groups**, and in Movies and Series. All channels and channel up/down follow the same order when **Channel order** is set to Playlist order. Groups your provider adds later go at the end. **Undo group moves** puts the provider's order back.
+
 ## Channels near a ZIP code
 
 Type a US ZIP code in **Search** (on a phone, the box above the channel list) to see which of your channels you'd also get there: the stations within about 60 miles, plus the networks most cable systems carry and the area's sports channels. **Save as a group** keeps them in the guide.

@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.steadycast.player.AppConfig
 import app.steadycast.player.AppModel
 import app.steadycast.player.R
 import app.steadycast.player.Screen
@@ -32,7 +33,7 @@ fun GroupsScreen(model: AppModel) {
     val tv = LocalIsTv.current
     var find by remember { mutableStateOf("") }
     val placed = remember { mutableStateOf(false) }
-    val all = remember(model.channels) { Groups.of(model.channels) }
+    val all = remember(model.channels, model.config.groupOrders) { model.inGroupOrder(AppConfig.GROUPS, Groups.of(model.channels)) { it.name } }
     val list = remember(all, find) { all.filter { it.name.contains(find.trim(), true) || model.nameOf(it).contains(find.trim(), true) } }
     val hidden = model.config.hiddenGroups
     val filtered = find.isNotBlank()
@@ -42,7 +43,7 @@ fun GroupsScreen(model: AppModel) {
     ) {
         val wide = Modifier.widthIn(max = 860.dp).fillMaxWidth()
         Label("Groups", 32 to 40, weight = FontWeight.SemiBold)
-        Label("${all.count { it.key !in hidden }} of ${all.size} shown. Hidden groups stay out of the guide, search and channel up/down. Hold OK on a group to lock it.", 16 to 19, wide, color = Ink.Muted)
+        Label("${all.count { it.key !in hidden }} of ${all.size} shown. Hidden groups stay out of the guide, search and channel up/down. Hold OK on a group to move or lock it.", 16 to 19, wide, color = Ink.Muted)
         Field(find, { find = it }, "Find a group", wide)
         Row(wide, Arrangement.spacedBy(10.dp)) {
             Action(if (filtered) "Hide these" else "Hide all", Modifier.weight(1f)) { model.setHidden(list.map { it.key }, true) }
@@ -58,7 +59,7 @@ fun GroupsScreen(model: AppModel) {
                     { model.setHidden(listOf(g.key), g.key !in model.config.hiddenGroups) },
                     wide.heightIn(min = 60.dp).then(if (i == 0) Modifier.autoFocus(placed) else Modifier),
                     Ink.Card, if (off) Ink.Muted else Ink.Text, align = Alignment.CenterStart, label = if (off) "Show" else "Hide",
-                    onHold = { model.lockGroup(g.key, g.key !in model.config.lockedGroups) },
+                    onHold = { model.groupMenu(g) },
                 ) {
                     Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {

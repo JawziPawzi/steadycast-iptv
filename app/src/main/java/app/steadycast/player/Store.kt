@@ -39,12 +39,14 @@ data class AppConfig(
     val customGroups: List<CustomGroup> = emptyList(),
     /** Channel orders people chose, by group key, or [FAVORITES]. */
     val orders: Map<String, List<String>> = emptyMap(),
+    /** Orders people chose for the provider's groups, by name, under [GROUPS] or a kind of film. Sources share them. */
+    val groupOrders: Map<String, List<String>> = emptyMap(),
     val favoriteFilms: Set<String> = emptySet(),
     val progress: Map<String, Progress> = emptyMap(),
     val settings: Settings = Settings(),
     val backup: BackupPlan = BackupPlan(),
 ) {
-    companion object { const val FAVORITES = "favorites" }
+    companion object { const val FAVORITES = "favorites"; const val GROUPS = "channels" }
 }
 
 /** Settings on this device only, encrypted with a key held by the Android Keystore. */

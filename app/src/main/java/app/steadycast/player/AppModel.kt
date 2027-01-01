@@ -27,6 +27,8 @@ import app.steadycast.player.core.FilmItem
 import app.steadycast.player.core.Films
 import app.steadycast.player.core.ChannelNames
 import app.steadycast.player.core.FirstGroup
+import app.steadycast.player.core.FilmKind
+import app.steadycast.player.core.Group
 import app.steadycast.player.core.Groups
 import app.steadycast.player.core.GuideLayout
 import app.steadycast.player.core.Health
@@ -79,6 +81,8 @@ sealed interface Popup {
     data class Press(val title: String, val done: (Int) -> Unit) : Popup
     /** Moves a channel within the list it was picked from. */
     data class Move(val channel: Channel) : Popup
+    /** Moves a group. [list] is one of the names in [AppModel.groupsIn], and [id] is the group's name, or its id if someone made it. */
+    data class MoveGroup(val list: String, val id: String, val title: String) : Popup
 }
 
 /** What the add/edit form is working on. Both null means a new source. */
@@ -433,6 +437,35 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun resetOrder() {
         update(config.copy(orders = emptyMap()))
+        publishChannels()
+    }
+
+    /** A provider's groups in the order someone chose. */
+    fun <T> inGroupOrder(list: String, all: List<T>, name: (T) -> String): List<T> = Lineup.ordered(all, config.groupOrders[list].orEmpty(), name)
+
+    /** The provider's groups that are in the guide. Those with the same name on two sources count as one. */
+    fun liveGroups(): List<Group> = inGroupOrder(AppConfig.GROUPS, Groups.of(shown).filter { it.name.isNotBlank() }.distinctBy { it.name }) { it.name }
+
+    private fun filmKind(list: String) = FilmKind.entries.firstOrNull { it.name == list }
+
+    /** The groups that can trade places, as ids and names. [list] is [OWN], [AppConfig.GROUPS] or a [FilmKind]'s name. */
+    fun groupsIn(list: String): List<Pair<String, String>> = when (val kind = filmKind(list)) {
+        null -> if (list == OWN) config.customGroups.map { it.id to it.name } else liveGroups().map { it.name to groupName(it.name) }
+        else -> inGroupOrder(list, library.items(kind).filter { it.groupKey !in config.hiddenGroups && it.category.isNotBlank() }.map { it.category }.distinct()) { it }.map { it to groupName(it) }
+    }
+
+    fun moveGroup(list: String, id: String, to: Int) {
+        val among = groupsIn(list).map { it.first }
+        if (list == OWN) return update(config.copy(customGroups = Lineup.ordered(config.customGroups, Lineup.move(among, id, to)) { it.id }))
+        val kind = filmKind(list)
+        // Hidden groups keep their places, for when they're shown again.
+        val all = inGroupOrder(list, (if (kind == null) channels.map { it.category } else library.items(kind).map { it.category }).distinct()) { it }
+        update(config.copy(groupOrders = config.groupOrders + (list to Lineup.moveAmong(all, among, id, to))))
+        if (kind == null) publishChannels()
+    }
+
+    fun resetGroupOrder() {
+        update(config.copy(groupOrders = emptyMap()))
         publishChannels()
     }
 
@@ -889,7 +922,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val clean = originalChannels().let { if (settings.cleanNames) ChannelNames.clean(it, settings.prefixes, settings.suffixes) else it }
         channels = Lineup.rename(clean, config.names)
         player.channel?.let { c -> channel(c.key)?.takeIf { it.name != c.name }?.let { player.renamed(it.name) } }
-        val ordered = if (settings.sort == SortBy.PLAYLIST) Lineup.arrange(channels, config.orders) else channels
+        val ordered = if (settings.sort == SortBy.PLAYLIST) inGroupOrder(AppConfig.GROUPS, Lineup.arrange(channels, config.orders)) { it.category } else channels
         shown = Lineup.build(ordered, config.hiddenGroups, config.hiddenChannels, settings.sort)
         if (category != null && shown.none { it.category == category }) category = null
     }
@@ -945,5 +978,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 if (!ok) problem = "Your changes couldn't be saved on this device."
             }
         }
+    }
+
+    companion object {
+        /** The groups someone made, for [groupsIn]. */
+        const val OWN = "own"
     }
 }

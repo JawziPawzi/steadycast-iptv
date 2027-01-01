@@ -134,11 +134,14 @@ object Lineup {
         return channels.map { c -> sorted[Groups.key(c)]?.next() ?: c }
     }
 
-    fun ordered(channels: List<Channel>, order: List<String>): List<Channel> {
-        if (order.isEmpty()) return channels
+    fun ordered(channels: List<Channel>, order: List<String>): List<Channel> = ordered(channels, order) { it.key }
+
+    /** [all] with the ones named in [order] first. The rest keep their places after those. */
+    fun <T> ordered(all: List<T>, order: List<String>, name: (T) -> String): List<T> {
+        if (order.isEmpty()) return all
         val at = HashMap<String, Int>()
         order.forEachIndexed { i, k -> at[k] = i }
-        return channels.sortedBy { at[it.key] ?: Int.MAX_VALUE }
+        return all.sortedBy { at[name(it)] ?: Int.MAX_VALUE }
     }
 
     /** [keys] with [key] moved to position [to]. */
@@ -146,6 +149,13 @@ object Lineup {
         if (key !in keys) return keys
         val rest = keys - key
         return rest.toMutableList().apply { add(to.coerceIn(0, rest.size), key) }
+    }
+
+    /** Moves [key] among [visible], leaving whatever else is in [all] where it was. */
+    fun moveAmong(all: List<String>, visible: List<String>, key: String, to: Int): List<String> {
+        val moved = move(visible, key, to).iterator()
+        val some = visible.toSet()
+        return all.map { if (it in some) moved.next() else it }
     }
 
     fun rename(channels: List<Channel>, names: Map<String, String>) =

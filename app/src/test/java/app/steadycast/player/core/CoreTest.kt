@@ -193,6 +193,15 @@ class CoreTest {
         assertEquals(1_800_000_000_000, m.expires(link.endpoints[0]))
     }
 
+    @Test fun groupsInAnOrderOfYourOwn() {
+        assertEquals("What's hidden stays put", listOf("c", "HIDDEN", "a", "b"), Lineup.moveAmong(listOf("a", "HIDDEN", "b", "c"), listOf("a", "b", "c"), "c", 0))
+        assertEquals(listOf("a", "b", "HIDDEN", "c"), Lineup.moveAmong(listOf("b", "a", "HIDDEN", "c"), listOf("b", "a", "c"), "a", 0))
+        fun c(g: String, n: String) = Channel(sourceId = "s", category = g, name = n)
+        val all = listOf(c("News", "1"), c("Kids", "2"), c("New", "3"), c("News", "4"))
+        assertEquals("Groups nobody placed go last", listOf("2", "1", "4", "3"), Lineup.ordered(all, listOf("Kids", "Gone", "News")) { it.category }.map { it.name })
+        assertEquals(all, Lineup.ordered(all, emptyList()) { it.category })
+    }
+
     @Test fun savedCopies() {
         val dir = java.nio.file.Files.createTempDirectory("copies").toFile()
         val main = java.io.File(dir, "config")

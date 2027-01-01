@@ -119,6 +119,7 @@ private fun sections(m: AppModel, tv: Boolean, backup: () -> Unit, restore: () -
             Item("Group prefixes to remove", listed(s.groupPrefixes), "Also for movie and series groups.") { m.namesMenu(front = true, groups = true) },
             Item("Group suffixes to remove", listed(s.groupSuffixes)) { m.namesMenu(front = false, groups = true) },
             Item("Undo channel moves", if (c.orders.isEmpty()) "None" else "", "Puts channels back in your provider's order. Your own groups keep theirs.") { m.resetOrder(); m.say("Channels are back in your provider's order.") },
+            Item("Undo group moves", if (c.groupOrders.isEmpty()) "None" else "", "Puts channel, movie and series groups back in your provider's order.") { m.resetGroupOrder(); m.say("Groups are back in your provider's order.") },
             Item("Show hidden channels", "${c.hiddenChannels.size} hidden", "Brings back every channel you've hidden one by one.") { m.showHiddenChannels(); m.say("Hidden channels are back.") },
         )),
         Section("Appearance", listOf(

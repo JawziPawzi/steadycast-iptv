@@ -70,7 +70,8 @@ fun PopupHost(model: AppModel) {
                     is Popup.Programs -> ProgramsBody(model, popup)
                     is Popup.About -> AboutBody(model, popup)
                     is Popup.Press -> PressBody(model, popup)
-                    is Popup.Move -> MoveBody(model, popup.channel)
+                    is Popup.Move -> popup.channel.let { c -> MoveBody(model, c.name, c.key, model.neighbors(c).map { it.key to it.name }) { model.move(c, it) } }
+                    is Popup.MoveGroup -> MoveBody(model, popup.title, popup.id, model.groupsIn(popup.list)) { model.moveGroup(popup.list, popup.id, it) }
                 }
             }
         }
@@ -170,24 +171,23 @@ private fun PressBody(model: AppModel, p: Popup.Press) {
 
 /** Stays open while the channel moves, with the ones around it for reference. */
 @Composable
-private fun MoveBody(model: AppModel, c: Channel) {
-    val list = model.neighbors(c)
-    val at = list.indexOfFirst { it.key == c.key }
+private fun MoveBody(model: AppModel, title: String, key: String, list: List<Pair<String, String>>, move: (Int) -> Unit) {
+    val at = list.indexOfFirst { it.first == key }
     if (at < 0) { model.popup = null; return }
-    Label("Move ${c.name}", 21 to 25, weight = FontWeight.SemiBold, lines = 1)
+    Label("Move $title", 21 to 25, weight = FontWeight.SemiBold, lines = 1)
     Label("Position ${at + 1} of ${list.size}", 15 to 17, color = Ink.Muted)
     val from = (at - 2).coerceIn(0, (list.size - 5).coerceAtLeast(0))
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
         list.subList(from, minOf(from + 5, list.size)).forEach { x ->
-            val me = x.key == c.key
-            Label(x.name, 16 to 18, Modifier.fillMaxWidth().background(if (me) Ink.Raised else Ink.Card, RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 8.dp), if (me) FontWeight.SemiBold else FontWeight.Normal, if (me) Ink.Text else Ink.Muted, 1)
+            val me = x.first == key
+            Label(x.second, 16 to 18, Modifier.fillMaxWidth().background(if (me) Ink.Raised else Ink.Card, RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 8.dp), if (me) FontWeight.SemiBold else FontWeight.Normal, if (me) Ink.Text else Ink.Muted, 1)
         }
     }
     val moves = listOf("Up" to at - 1, "Down" to at + 1, "Top" to 0, "Bottom" to list.size)
     // Four in a row cut their labels off on a phone.
     moves.chunked(if (LocalIsTv.current) 4 else 2).forEach { row ->
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            row.forEach { (name, to) -> Action(name, Modifier.weight(1f).then(if (name == "Up") Modifier.autoFocus() else Modifier)) { model.move(c, to) } }
+            row.forEach { (name, to) -> Action(name, Modifier.weight(1f).then(if (name == "Up") Modifier.autoFocus() else Modifier)) { move(to) } }
         }
     }
     // On a TV the highlight shows where the remote is, so only one button can have it.

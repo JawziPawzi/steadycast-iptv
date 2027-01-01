@@ -191,6 +191,28 @@ class FeaturesTest : DeviceTest() {
             }
             ui { model.popup = null; model.resetOrder(); assertEquals("Harbor 5", model.visibleChannels()[1].name) }
 
+            // Group order, with the remote where there is one
+            ui { model.popup = Popup.MoveGroup(AppConfig.GROUPS, "Shows", "Shows") }
+            Thread.sleep(1_500)
+            shot("10d-move-group")
+            if (tv) press(KeyEvent.KEYCODE_DPAD_CENTER) else ui { model.moveGroup(AppConfig.GROUPS, "Shows", 0) }
+            waitFor("the group to move up") { model.liveGroups().map { it.name } == listOf("Shows", "News") }
+            assertEquals("All channels follow the groups", "Northline News", read { model.visibleChannels().last().name })
+            ui {
+                model.popup = null
+                model.addGroup("Mornings")
+                model.moveGroup(AppModel.OWN, model.config.customGroups.last().id, 0)
+                assertEquals(listOf("Mornings", "Evenings"), model.config.customGroups.map { it.name })
+                model.removeGroup(model.config.customGroups[0].id)
+                val films = model.groupsIn(FilmKind.MOVIE.name).map { it.first }
+                assertEquals(4, films.size)
+                model.moveGroup(FilmKind.MOVIE.name, films[3], 0)
+                assertEquals(listOf(films[3]) + films.take(3), model.groupsIn(FilmKind.MOVIE.name).map { it.first })
+                model.resetGroupOrder()
+                assertEquals("Northline News", model.visibleChannels()[0].name)
+                assertEquals(films, model.groupsIn(FilmKind.MOVIE.name).map { it.first })
+            }
+
             // Channels near a ZIP code
             val near = runBlocking { model.nearZip("60601") }!!.second
             assertEquals(listOf("US: ABC 7 Chicago WLS HD", "US| FOX 32 Chicago"), near.local.map { it.name })

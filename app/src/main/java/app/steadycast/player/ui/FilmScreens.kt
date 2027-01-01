@@ -90,7 +90,7 @@ fun FilmsScreen(model: AppModel, kind: FilmKind) {
     val c = model.config
     val all = remember(library.items(kind), c.hiddenGroups, c.lockedGroups, c.pin, model.unlocked) { model.allowedFilms(kind) }
     val seen = remember(c.progress) { latest(c.progress) }
-    val groups = remember(library.items(kind), c.hiddenGroups) { library.items(kind).filter { it.groupKey !in c.hiddenGroups && it.category.isNotBlank() }.distinctBy { it.groupKey } }
+    val groups = remember(library.items(kind), c.hiddenGroups, c.groupOrders) { model.inGroupOrder(kind.name, library.items(kind).filter { it.groupKey !in c.hiddenGroups && it.category.isNotBlank() }.distinctBy { it.groupKey }) { it.category } }
     val list = remember(all, view.group, view.query, c.settings.filmSort, c.favoriteFilms, if (view.group == Library.WATCHING) seen else null) {
         val from = when (view.group) {
             null, Library.HOME -> all
@@ -421,6 +421,7 @@ private fun AppModel.filmGroupMenu(f: FilmItem) {
     popup = Popup.Choose(
         groupName(f.category),
         listOf(
+            Option("Move group", "Change its place in the list") { popup = Popup.MoveGroup(f.kind.name, f.category, groupName(f.category)) },
             Option("Hide group", "Show hidden, at the end of the list, brings it back") { library.views.getValue(f.kind).group = Library.HOME; setHidden(listOf(f.groupKey), true) },
             Option(if (locked) "Unlock group" else "Lock group", "Keeps everything in it out of sight until you enter your PIN") { lockGroup(f.groupKey, !locked) },
         ),

@@ -24,6 +24,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.steadycast.player.AppConfig
 import app.steadycast.player.AppModel
 import app.steadycast.player.Multiview
 import app.steadycast.player.PlayerController
@@ -105,6 +106,6 @@ fun AppModel.pickChannel(title: String, done: (Channel) -> Unit) {
         "Favorites" to channels.filter { it.key in config.favorites },
         "Recent" to config.history.mapNotNull { all[it] },
     ) + config.customGroups.map { g -> g.name to g.channels.mapNotNull { all[it] } } +
-        shown.groupBy { Groups.key(it) }.values.map { groupName(it[0].category).ifBlank { "Other channels" } to it }
+        inGroupOrder(AppConfig.GROUPS, shown.groupBy { Groups.key(it) }.values.toList()) { it[0].category }.map { groupName(it[0].category).ifBlank { "Other channels" } to it }
     popup = Popup.Choose(title, lists.filter { it.second.isNotEmpty() }.map { (n, l) -> from(n, l) })
 }

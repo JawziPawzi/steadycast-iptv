@@ -3,6 +3,7 @@ package app.steadycast.player.ui
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
+import app.steadycast.player.AppConfig
 import app.steadycast.player.AppModel
 import app.steadycast.player.Popup
 import app.steadycast.player.Popup.Option
@@ -10,6 +11,7 @@ import app.steadycast.player.Screen
 import app.steadycast.player.core.Archive
 import app.steadycast.player.core.Channel
 import app.steadycast.player.core.CustomGroup
+import app.steadycast.player.core.Group
 import app.steadycast.player.core.Groups
 import app.steadycast.player.core.GuideLayout
 import app.steadycast.player.core.Picture
@@ -71,22 +73,26 @@ fun AppModel.newGroup(first: Channel? = null) {
 fun AppModel.customGroupMenu(g: CustomGroup) {
     popup = Popup.Choose(
         g.name,
-        listOf(
+        listOfNotNull(
+            if (config.customGroups.size > 1) Option("Move group", "Change its place among your groups") { popup = Popup.MoveGroup(AppModel.OWN, g.id, g.name) } else null,
             Option("Rename group") { popup = Popup.Ask("Rename group", "Name", g.name) { if (it.isBlank()) "Give it a name." else { renameGroup(g.id, it); null } } },
             Option("Delete group", "Its channels stay where they are") { removeGroup(g.id) },
         ),
-        "To change the order, hold a channel in this group and choose Move channel.",
+        "To change the order of its channels, hold a channel in this group and choose Move channel.",
     )
 }
 
-fun AppModel.groupMenu(key: String, name: String) {
-    val locked = key in config.lockedGroups
+fun AppModel.groupMenu(g: Group) {
+    val locked = g.key in config.lockedGroups
+    val hidden = g.key in config.hiddenGroups
+    val name = groupName(g.name).ifBlank { "No group" }
     popup = Popup.Choose(
         name,
-        listOf(
-            Option("Hide group") { setHidden(listOf(key), true) },
-            Option(if (locked) "Unlock group" else "Lock group") { lockGroup(key, !locked) },
-            Option("Manage groups") { groupsOpen = false; screen = Screen.GROUPS },
+        listOfNotNull(
+            if (!hidden && g.name.isNotBlank()) Option("Move group", "Change its place in the list") { popup = Popup.MoveGroup(AppConfig.GROUPS, g.name, name) } else null,
+            Option(if (hidden) "Show group" else "Hide group") { setHidden(listOf(g.key), !hidden) },
+            Option(if (locked) "Unlock group" else "Lock group") { lockGroup(g.key, !locked) },
+            if (screen != Screen.GROUPS) Option("Manage groups") { groupsOpen = false; screen = Screen.GROUPS } else null,
         ),
     )
 }
