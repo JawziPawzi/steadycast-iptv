@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.steadycast.player.core.Backup
 import app.steadycast.player.core.BackupPlan
 import app.steadycast.player.core.GoogleDrive
 import app.steadycast.player.core.Web
@@ -70,7 +71,7 @@ class BackupTest : DeviceTest() {
             // What's in it, and what isn't
             val file = runBlocking { model.backups.read(local.first[0]) }
             assertNotNull(file)
-            val inside = Store(app).fromJson(app.steadycast.player.core.Backup.open(file!!, "a password")!!)
+            val inside = Store(app).fromJson(Backup.open(file!!, "a password")!!)
             assertEquals(source, inside.sources.single())
             assertEquals("The password and sign-in stay out", BackupPlan(), inside.backup)
 
