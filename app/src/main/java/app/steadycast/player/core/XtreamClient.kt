@@ -15,6 +15,7 @@ class XtreamClient(private val fetcher: Fetcher) {
         var max: Int? = null
         val formats = ArrayList<String>()
         var zone = ""
+        var expires: Long? = null
         read(api(base, user, pass, "")) { r ->
             r.obj { name ->
                 if (name == "user_info" && r.peek() == JsonToken.BEGIN_OBJECT) r.obj { f ->
@@ -22,6 +23,7 @@ class XtreamClient(private val fetcher: Fetcher) {
                         "auth" -> auth = r.text()
                         "status" -> status = r.text().orEmpty()
                         "active_cons" -> active = r.text()?.toIntOrNull()
+                        "exp_date" -> expires = Expiry.parse(r.text())
                         "max_connections" -> max = r.text()?.toIntOrNull()
                         "allowed_output_formats" ->
                             if (r.peek() == JsonToken.BEGIN_ARRAY) r.arr { r.text()?.let { formats += it } } else r.skipValue()
@@ -34,7 +36,7 @@ class XtreamClient(private val fetcher: Fetcher) {
         }
         if (auth == null && status.isEmpty()) throw IOException("Server didn't answer like an Xtream server")
         val ok = auth != "0" && auth != "false" && (status.isEmpty() || status.equals("Active", true))
-        return AccountInfo(ok, status, active, max, formats, zone)
+        return AccountInfo(ok, status, active, max, formats, zone, expires)
     }
 
     fun liveChannels(base: String, user: String, pass: String, sourceId: String): List<Channel> {

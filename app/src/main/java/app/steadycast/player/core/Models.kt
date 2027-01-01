@@ -60,6 +60,8 @@ data class AccountInfo(
     val maxConnections: Int?,
     val formats: List<String>,
     val timeZone: String = "",
+    /** When the subscription ends, or null if the server doesn't say or it never does. */
+    val expires: Long? = null,
 )
 
 enum class Health { UNKNOWN, READY, DOWN, REJECTED }
@@ -71,7 +73,27 @@ data class EndpointStatus(
     val activeConnections: Int? = null,
     val maxConnections: Int? = null,
     val hls: Boolean = false,
+    /** When the login's subscription ends, if the server says. */
+    val expires: Long? = null,
+    /** Whether the server refuses the login because it has ended. */
+    val expired: Boolean = false,
 )
+
+object Expiry {
+    private const val DAY = 86_400_000L
+
+    /** Panels send seconds as text, and null or 0 for never. A few send milliseconds. */
+    fun parse(raw: String?): Long? = raw?.trim()?.toLongOrNull()?.takeIf { it > 0 }?.let { if (it < 100_000_000_000) it * 1_000 else it }
+
+    /** A warning in the last week and afterwards, to go after a name. Otherwise null. */
+    fun warning(expires: Long, now: Long): String? = when (val days = Math.floorDiv(expires - now, DAY)) {
+        in Long.MIN_VALUE..-1 -> "has expired"
+        0L -> "expires in less than a day"
+        1L -> "expires in 1 day"
+        in 2L..7L -> "expires in $days days"
+        else -> null
+    }
+}
 
 /** A group someone made themselves. Channels are in the order they chose. */
 data class CustomGroup(val id: String = "", val name: String = "", val channels: List<String> = emptyList())

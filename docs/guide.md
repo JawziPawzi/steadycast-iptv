@@ -4,6 +4,7 @@ How each part of the app works. To install it, see the [front page](../README.md
 
 - [Your first few minutes](#your-first-few-minutes)
 - [How failover works](#how-failover-works)
+- [When your subscription ends](#when-your-subscription-ends)
 - [Remote](#remote)
 - [Tidier channel names](#tidier-channel-names)
 - [Hiding groups](#hiding-groups)
@@ -34,6 +35,10 @@ How each part of the app works. To install it, see the [front page](../README.md
 - Backups with the same login use the same channel ids. Backups with their own login, and M3U backups, are matched by channel name, so names must be the same on both.
 - Movies, episodes and recordings fail over too. A film picks up at the same place on the next server.
 - After repeated failures on every server, it stops and offers **Try again**.
+
+## When your subscription ends
+
+**Settings > Servers > Manage servers** shows each login's end date. In the last 7 days the app also tells you when it opens. Backups with their own login are checked too, so you find out before you need them. Providers that don't send a date, and M3U links without a username and password in them, show nothing.
 
 ## Remote
 

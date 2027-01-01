@@ -5,6 +5,7 @@
 - **Automatic backups:** every day, every 3 days or every week, to Google Drive, the device or a USB drive. Older ones are deleted for you. Turn them on in the new **Settings > Backup**.
 - **Google Drive works on TVs**, Fire TV included: you sign in by typing a short code on your phone. The app can only see files it made, and backups are locked with your password before they're sent.
 - **Moving to a new device:** sign in there, choose **Restore an automatic backup** and enter the password.
+- **Subscription end date:** **Servers** shows when each login expires, if your provider says, and the app warns you in the last week. It also works for M3U links that contain a username and password.
 - Backing up to a file and restoring from one moved from General to Backup.
 
 ## 3.4.1

@@ -137,7 +137,7 @@ class Handler(BaseHTTPRequestHandler):
             return [{"name": "Harbor Lights", "series_id": 700, "cover": f"{HOST}/poster/7.png", "category_id": "1", "rating": "8"}]
         if action == "get_series_info":
             return {"info": {"plot": "Boats, mostly."}, "episodes": {str(n): [{"id": str(800 + n * 10 + e), "episode_num": e, "title": f"Harbor Lights - S0{n}E0{e} - Part {e}", "container_extension": "mp4", "season": n, "info": {"plot": "Someone finds a boat.", "duration_secs": 60}} for e in (1, 2)] for n in (1, 2)}}
-        return {"user_info": {"auth": 1, "status": "Active", "active_cons": "0", "max_connections": "4", "allowed_output_formats": ["ts"]}, "server_info": {"timezone": "America/Chicago"}}
+        return {"user_info": {"auth": 1, "status": "Active", "active_cons": "0", "max_connections": "4", "exp_date": str(int(time.time()) + 90 * 86400), "allowed_output_formats": ["ts"]}, "server_info": {"timezone": "America/Chicago"}}
 
     def reply(self, data, kind="application/json"):
         body = data if isinstance(data, bytes) else json.dumps(data).encode()

@@ -45,6 +45,7 @@ class FailoverTest : DeviceTest() {
 
             waitFor("channels") { model.channels.size == 12 }
             assertEquals(Health.DOWN, model.statuses["a"]?.health)
+            assertEquals("Servers with the same login share its end date", 1, source.endpoints.map { model.expires(source, it)!! }.distinct().size)
             waitFor("guide") { model.epg.isNotEmpty() }
             Thread.sleep(3_000)
             shot("1-live")

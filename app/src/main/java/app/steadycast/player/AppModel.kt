@@ -21,6 +21,7 @@ import app.steadycast.player.core.Channel
 import app.steadycast.player.core.CustomGroup
 import app.steadycast.player.core.Endpoint
 import app.steadycast.player.core.EndpointStatus
+import app.steadycast.player.core.Expiry
 import app.steadycast.player.core.Film
 import app.steadycast.player.core.FilmItem
 import app.steadycast.player.core.Films
@@ -837,8 +838,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     epgAt.keys.removeAll { it.startsWith(source.id + "|") && epg[it].isNullOrEmpty() }
                     guideVersion++
                 }
+                withContext(Dispatchers.IO) { s.checkExpiry() }
+                warnOfExpiry(source)
             } catch (e: LoginRejectedException) {
-                problem = "${source.name}: the server didn't accept that login."
+                problem = if (source.endpoints.any { s.pool.status(it.id).expired }) "${source.name}: your subscription has expired." else "${source.name}: the server didn't accept that login."
             } catch (e: java.io.IOException) {
                 problem = "${source.name}: none of its servers responded."
             } finally {
@@ -852,6 +855,22 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    /** When the login a server uses ends, or null if the server doesn't say. Reads [statuses], so the screen keeps up. */
+    fun expires(source: Source, e: Endpoint): Long? = statuses[e.id].let { sessions[source.id]?.expires(e) }
+
+    fun expiryWarning(source: Source): String? {
+        for (e in source.endpoints) {
+            val text = Expiry.warning(expires(source, e) ?: continue, System.currentTimeMillis()) ?: continue
+            return (if (e.hasOwnLogin) "${source.name}, ${e.name}" else source.name) + ": your subscription $text."
+        }
+        return null
+    }
+
+    private val warned = HashSet<String>()
+
+    /** Once each time the app starts. The Servers screen always shows it. */
+    private fun warnOfExpiry(source: Source) { expiryWarning(source)?.let { if (warned.add(source.id)) say(it) } }
 
     /** Changes when guide data arrives, so rows on screen ask for it again. */
     var guideVersion by mutableIntStateOf(0); private set

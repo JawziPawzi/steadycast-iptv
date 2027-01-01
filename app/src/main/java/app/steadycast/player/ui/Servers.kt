@@ -89,7 +89,11 @@ private fun Pick(text: String, value: String, click: () -> Unit) =
 private fun hostOf(url: String) =
     if (url.startsWith("file:")) "Saved on this device" else runCatching { java.net.URI(url).host }.getOrNull() ?: "Unknown address"
 
+private fun expiryText(t: Long) =
+    (if (t <= System.currentTimeMillis()) "Expired " else "Expires ") + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(t))
+
 private fun describe(s: EndpointStatus, active: Boolean): Pair<String, Color> = when {
+    s.expired -> "Expired" to Ink.Bad
     s.health == Health.REJECTED -> "Login not accepted" to Ink.Bad
     s.health == Health.DOWN -> "Not responding" to Ink.Bad
     active -> "In use" to Ink.Focus
@@ -116,11 +120,12 @@ fun ServersScreen(model: AppModel) {
             model.problem?.let { NoticeBar(it) }
             model.config.sources.forEach { s ->
                 Label(s.name, 17 to 21, Modifier.padding(top = 10.dp), FontWeight.SemiBold)
+                model.expiryWarning(s)?.let { NoticeBar(it) }
                 model.guideProblems[s.id]?.let { NoticeBar(it) }
                 s.endpoints.forEachIndexed { i, e ->
                     val on = selected == (s.id to e.id)
                     val pick = { selected = s.id to e.id }
-                    ServerRow(model, i + 1, e, { selected = if (on && !tv) null else s.id to e.id }, if (tv) pick else ({}))
+                    ServerRow(model, s, i + 1, e, { selected = if (on && !tv) null else s.id to e.id }, if (tv) pick else ({}))
                     if (on && !tv) Actions(model, s, e)
                 }
                 if (s.endpoints.size > 1) {
@@ -145,7 +150,7 @@ fun ServersScreen(model: AppModel) {
 }
 
 @Composable
-private fun ServerRow(model: AppModel, n: Int, e: Endpoint, click: () -> Unit, onFocus: () -> Unit) {
+private fun ServerRow(model: AppModel, s: Source, n: Int, e: Endpoint, click: () -> Unit, onFocus: () -> Unit) {
     val (text, color) = describe(model.statuses[e.id] ?: EndpointStatus(), e.id in model.activeIds)
     Tap(click, Modifier.fillMaxWidth().heightIn(min = 76.dp), Ink.Card, align = Alignment.CenterStart, onFocus = onFocus) {
         Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
@@ -153,6 +158,7 @@ private fun ServerRow(model: AppModel, n: Int, e: Endpoint, click: () -> Unit, o
             Column(Modifier.weight(1f)) {
                 Label(e.name, 17 to 20, weight = FontWeight.SemiBold, lines = 1)
                 Label(hostOf(e.url), 14 to 16, lines = 1)
+                model.expires(s, e)?.let { Label(expiryText(it), 14 to 16, lines = 1) }
             }
             // On the amber focus color the status tint would be unreadable, so it sits in its own pill.
             Label(text, 14 to 16, Modifier.background(Ink.Ground, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 5.dp), FontWeight.SemiBold, color, 1)
@@ -165,6 +171,7 @@ private fun Actions(model: AppModel, s: Source, e: Endpoint) {
     var sure by remember(e.id) { mutableStateOf(false) }
     val st = model.statuses[e.id] ?: EndpointStatus()
     val facts = listOfNotNull(
+        model.expires(s, e)?.let { expiryText(it) },
         st.latencyMs?.let { "Responded in $it ms" },
         st.maxConnections?.let { "${st.activeConnections ?: 0} of $it streams in use" },
         st.checkedAt.takeIf { it > 0 }?.let { "Checked at ${clock(it)}" },

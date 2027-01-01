@@ -163,6 +163,36 @@ class CoreTest {
         assertThrows(IOException::class.java) { titles("<html><p>Not found</html>".toByteArray()) }
     }
 
+    @Test fun subscriptionEnds() {
+        val day = 86_400_000L
+        assertEquals(1_800_000_000_000L, Expiry.parse("1800000000")); assertEquals(1_800_000_000_000L, Expiry.parse("1800000000000"))
+        for (none in listOf(null, "", "0", "null", "Unlimited")) assertNull(Expiry.parse(none))
+        assertEquals(listOf("has expired", "expires in less than a day", "expires in 1 day", "expires in 7 days", null), listOf(-1L, 0L, day, 7 * day, 8 * day).map { Expiry.warning(50 * day + it, 50 * day) })
+
+        // "a" and "b" share a login, "c" has its own, which has run out.
+        val asked = ArrayList<String>()
+        val s = SourceSession(src(ep("a"), ep("b"), ep("c", "other", "x")), { url ->
+            if ("action" !in url) asked += url
+            when {
+                "action" in url -> "[]"
+                "username=other" in url -> """{"user_info":{"auth":1,"status":"Expired","exp_date":"1000"}}"""
+                else -> """{"user_info":{"auth":1,"status":"Active","exp_date":"1800000000"}}"""
+            }.byteInputStream()
+        }) { 1_700_000_000_000 }
+        s.loadChannels(); s.checkExpiry()
+        assertEquals(listOf(1_800_000_000_000, 1_800_000_000_000, 1_000_000), s.source.endpoints.map { s.expires(it) })
+        assertEquals(listOf(false, false, true), s.source.endpoints.map { s.pool.status(it.id).expired })
+        assertEquals("Only what wasn't known is asked", 2, asked.size)
+        s.pool.markDown("a"); assertNotNull(s.expires(s.source.endpoints[0]))
+
+        assertEquals(Triple("http://h:80", "me", "a b"), SourceSession.loginIn("http://h:80/get.php?username=me&password=a%20b&type=m3u_plus"))
+        for (no in listOf("http://h/list.m3u", "http://h/get.php?username=me", "file:/get.php?username=a&password=b")) assertNull(SourceSession.loginIn(no))
+        val link = Source("s", "Home", SourceKind.M3U, endpoints = listOf(Endpoint("a", "a", "http://h/get.php?username=me&password=x")))
+        val m = SourceSession(link, { url -> (if ("player_api" in url) """{"user_info":{"auth":1,"status":"Active","exp_date":1800000000}}""" else "#EXTM3U\n#EXTINF:-1,A\nhttp://h/a").byteInputStream() })
+        m.loadChannels(); m.checkExpiry()
+        assertEquals(1_800_000_000_000, m.expires(link.endpoints[0]))
+    }
+
     @Test fun savedCopies() {
         val dir = java.nio.file.Files.createTempDirectory("copies").toFile()
         val main = java.io.File(dir, "config")

@@ -1,6 +1,7 @@
 package app.steadycast.player.core
 
 import java.io.IOException
+import java.net.URLDecoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -40,6 +41,7 @@ class SourceSession(
     /** Tests one address and records the result. Never throws for network trouble. */
     fun check(e: Endpoint): EndpointStatus {
         val started = now()
+        val known = pool.status(e.id).expires
         val result = try {
             if (source.kind == SourceKind.XTREAM) {
                 val a = xtream.account(e.url, source.userFor(e), source.passFor(e))
@@ -50,19 +52,43 @@ class SourceSession(
                     activeConnections = a.activeConnections,
                     maxConnections = a.maxConnections,
                     hls = "m3u8" in a.formats,
+                    expires = a.expires,
+                    expired = !a.accepted && (a.status.equals("Expired", true) || (a.expires ?: Long.MAX_VALUE) <= now()),
                 )
             } else {
                 fetcher.open(e.url).use { if (it.read() < 0) throw IOException("Empty playlist") }
-                EndpointStatus(Health.READY, now() - started)
+                EndpointStatus(Health.READY, now() - started, expires = known)
             }
         } catch (x: LoginRejectedException) {
-            EndpointStatus(Health.REJECTED)
+            EndpointStatus(Health.REJECTED, expires = known)
         } catch (x: IOException) {
-            EndpointStatus(Health.DOWN)
+            EndpointStatus(Health.DOWN, expires = known)
         }
         pool.report(e.id, result)
         return pool.status(e.id)
     }
+
+    /**
+     * Finds out when logins end where loading the channels didn't: backups with their own login, which
+     * may not be needed until the day they've already expired, and playlist links that hold an Xtream login.
+     */
+    fun checkExpiry() {
+        for (e in source.endpoints) {
+            val before = pool.status(e.id)
+            if (before.expires != null) continue
+            if (source.kind == SourceKind.XTREAM) {
+                if (e.hasOwnLogin && before.health == Health.UNKNOWN) check(e)
+                continue
+            }
+            val (base, user, pass) = loginIn(e.url) ?: continue
+            val a = try { xtream.account(base, user, pass) } catch (x: IOException) { continue } catch (x: LoginRejectedException) { continue }
+            if (a.expires != null) pool.report(e.id, pool.status(e.id).copy(expires = a.expires))
+        }
+    }
+
+    /** When the login [e] uses ends. Servers that share a login share the answer. */
+    fun expires(e: Endpoint): Long? = pool.status(e.id).expires
+        ?: source.endpoints.firstNotNullOfOrNull { o -> pool.status(o.id).expires?.takeIf { source.kind == SourceKind.XTREAM && sameAccount(o, e) } }
 
     /**
      * The next address to play [channel] from, skipping ids in [tried]; adds each one it looks at.
@@ -236,5 +262,14 @@ class SourceSession(
         throw last ?: IOException("No servers set up")
     }
 
-    companion object { const val HOUR = 3_600_000L }
+    companion object {
+        const val HOUR = 3_600_000L
+
+        /** The address, username and password in a link like http://host/get.php?username=a&password=b, or null. */
+        fun loginIn(url: String): Triple<String, String, String>? {
+            val at = url.indexOf("/get.php?").takeIf { it > 0 && url.startsWith("http") } ?: return null
+            val q = url.substring(at + 9).substringBefore('#').split('&').associate { it.substringBefore('=') to runCatching { URLDecoder.decode(it.substringAfter('=', ""), "UTF-8") }.getOrDefault("") }
+            return Triple(url.substring(0, at), q["username"].orEmpty().ifEmpty { return null }, q["password"].orEmpty().ifEmpty { return null })
+        }
+    }
 }
