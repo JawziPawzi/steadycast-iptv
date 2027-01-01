@@ -16,6 +16,7 @@ import androidx.lifecycle.viewModelScope
 import app.steadycast.player.core.AppFetcher
 import app.steadycast.player.core.Archive
 import app.steadycast.player.core.Backup
+import app.steadycast.player.core.BackupPlan
 import app.steadycast.player.core.Channel
 import app.steadycast.player.core.CustomGroup
 import app.steadycast.player.core.Endpoint
@@ -99,6 +100,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val multi = Multiview(app, viewModelScope, fetcher) { refreshStatuses() }
     val library = Library(viewModelScope) { config.sources.mapNotNull { sessions[it.id] } }
 
+    val backups = AutoBackup(app, viewModelScope, { config }, ::update, ::makeBackup, ::say)
+
     var config by mutableStateOf(AppConfig()); private set
     var ready by mutableStateOf(false); private set
     var screen by mutableStateOf(Screen.LIVE)
@@ -179,6 +182,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 checkReminders()
                 refreshStale()
                 if (player.playing) saveProgress()
+                backups.runIfDue()
                 delay(20_000)
                 if (++ticks % 3 == 0) recheckFailed()
             }
@@ -698,7 +702,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     // Backup
 
-    suspend fun makeBackup(password: String): ByteArray = withContext(Dispatchers.Default) { Backup.seal(store.toJson(config), password) }
+    suspend fun makeBackup(password: String): ByteArray = withContext(Dispatchers.Default) { Backup.seal(store.toJson(config.copy(backup = BackupPlan())), password) }
 
     /** Returns false for a wrong password or a file that isn't a backup. */
     suspend fun restoreBackup(file: ByteArray, password: String): Boolean {
@@ -708,7 +712,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         loads.clear(); sessions.clear(); bySource.clear(); guideProblems.clear(); epg.clear(); epgAt.clear()
         library.reset()
         customGroup = null
-        update(next)
+        update(next.copy(backup = config.backup))
         BootReceiver.set(getApplication(), next.settings.startOnBoot)
         player.configure(settings)
         publishChannels()

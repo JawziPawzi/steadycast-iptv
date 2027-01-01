@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.5
+
+- **Automatic backups:** every day, every 3 days or every week, to Google Drive, the device or a USB drive. Older ones are deleted for you. Turn them on in the new **Settings > Backup**.
+- **Google Drive works on TVs**, Fire TV included: you sign in by typing a short code on your phone. The app can only see files it made, and backups are locked with your password before they're sent.
+- **Moving to a new device:** sign in there, choose **Restore an automatic backup** and enter the password.
+- Backing up to a file and restoring from one moved from General to Backup.
+
 ## 3.4.1
 
 - **Settings survive a failed read:** if your saved settings can't be read, the app tries again, then uses the last copy that worked. Before, it started empty and the next change replaced them.

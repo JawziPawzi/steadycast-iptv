@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import com.google.gson.Gson
+import app.steadycast.player.core.BackupPlan
 import app.steadycast.player.core.CustomGroup
 import app.steadycast.player.core.Progress
 import app.steadycast.player.core.Reminder
@@ -41,6 +42,7 @@ data class AppConfig(
     val favoriteFilms: Set<String> = emptySet(),
     val progress: Map<String, Progress> = emptyMap(),
     val settings: Settings = Settings(),
+    val backup: BackupPlan = BackupPlan(),
 ) {
     companion object { const val FAVORITES = "favorites" }
 }

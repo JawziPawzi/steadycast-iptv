@@ -15,6 +15,7 @@ How each part of the app works. To install it, see the [front page](../README.md
 - [Movies and series](#movies-and-series)
 - [Multiview](#multiview)
 - [Locks](#locks)
+- [Backups](#backups)
 - [Open when the device starts](#open-when-the-device-starts)
 
 ## Your first few minutes
@@ -119,6 +120,19 @@ Choose **Watch in multiview** on a channel, or **Multiview** in the player's men
 ## Locks
 
 Set a PIN in **Settings > Parental controls**, then hold OK on a channel or group to lock it. This keeps children out of channels; it isn't protection against someone with access to the device's files or adb.
+
+## Backups
+
+**Settings > Backup > Automatic backup** saves your servers, favorites, groups and settings every day, every 3 days or every week. Choose a password the first time. You need it to restore, and nobody can recover it for you, so write it down.
+
+- Backups are made while the app is open. If one is due while it's closed, it's made the next time you open it.
+- **Google Drive:** the app shows a code to type at Google's page on your phone or computer. Backups go in a folder called **Steadycast backups**. The app can only see files it made itself, not the rest of your Drive.
+- **This device** or a USB drive: these are deleted if you uninstall the app, so Drive is the safer choice.
+- Each device keeps its own 5 latest unless you change **Backups to keep**.
+- **On a new device:** choose **Google Drive** to sign in, then **Restore an automatic backup**.
+- Recordings and imported playlist files aren't included.
+
+**Back up to a file** makes a single backup whenever you want one.
 
 ## Open when the device starts
 

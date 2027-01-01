@@ -40,3 +40,15 @@ base64 < steadycast.keystore
 ```
 
 Under **Settings > Secrets and variables > Actions**, add `KEYSTORE_BASE64` (the output above) and `KEYSTORE_PASSWORD`. Add `KEY_ALIAS` too if yours isn't `tv`. Back up the keystore and password outside this repo: if they're lost, the next version needs an uninstall.
+
+## Set up Google Drive backups
+
+Builds without a Google client leave out the Google Drive option. To add it, in the [Google Cloud console](https://console.cloud.google.com):
+
+1. Create a project, then enable the **Google Drive API** for it.
+2. In **Google Auth Platform**, fill in the app's name and contact address, and choose **External** as the audience.
+3. Under **Data access**, add the scope `https://www.googleapis.com/auth/drive.file`.
+4. Under **Audience**, publish the app. While it's in testing, only listed test users can sign in, and Google signs them out after 7 days.
+5. Under **Clients**, create a client of the type **TVs and Limited Input devices**.
+
+Then add its ID and secret to the repo's Actions secrets as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Both end up inside the APK, where anyone can find them. They identify the app to Google but don't give access to anyone's Drive.

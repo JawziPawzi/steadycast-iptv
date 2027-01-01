@@ -1,6 +1,6 @@
 # Privacy policy
 
-*Last changed: December 31, 2026*
+*Last changed: January 1, 2027*
 
 Steadycast doesn't collect anything about you. It has no ads, analytics, trackers or accounts, and its developer never receives your data.
 
@@ -13,13 +13,14 @@ Steadycast doesn't collect anything about you. It has no ads, analytics, tracker
 
 Uninstalling the app deletes all of this, except recordings and backups you saved elsewhere, such as on a USB drive.
 
-A backup file you make in Settings is encrypted with the password you choose.
+Backups are encrypted with the password you choose. If you turn on automatic backups, that password and your Google sign-in are kept on the device, encrypted the same way, and are left out of the backups themselves.
 
 ## What it connects to
 
 - **The servers you add**, for channels, guides and video. They see your login, your IP address and what you play, under their own privacy policies. Many use plain `http`, which sends your login unencrypted. The app says so when you add one.
 - **Addresses your provider lists** for channel logos, posters and guides.
 - **GitHub**, only when you choose Check for updates. GitHub sees your IP address, as with any website. See [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
+- **Google**, only if you sign in to Google Drive for backups. The app can only see files it made itself. Google stores the encrypted backups in your own account and can't read what's in them, though it sees their names, which include your device's model. Signing out in the app removes its access, and you can delete the backups in Drive. See [Google's privacy policy](https://policies.google.com/privacy).
 
 ## Permissions
 

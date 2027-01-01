@@ -16,9 +16,11 @@ android {
         minSdk = 23
         targetSdk = 35
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "3.4.1"
+        versionName = "3.5"
         // Where the app looks for updates.
         buildConfigField("String", "REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "JawziPawzi/steadycast-iptv"}\"")
+        // For backups to Google Drive, which are left out without them. See docs/building.md.
+        for (name in listOf("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET")) buildConfigField("String", name, "\"${System.getenv(name).orEmpty().trim()}\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
