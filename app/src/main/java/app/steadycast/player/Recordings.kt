@@ -86,11 +86,20 @@ object Recordings {
     fun arm(context: Context) {
         val alarms = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val now = System.currentTimeMillis()
-        val intent = Intent(context, RecordingService::class.java)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        val wake = if (Build.VERSION.SDK_INT >= 26) PendingIntent.getForegroundService(context, 1, intent, flags) else PendingIntent.getService(context, 1, intent, flags)
-        val next = Schedule.nextStart(list, now) ?: return alarms.cancel(wake)
+        fun start(id: Int) = Intent(context, RecordingService::class.java).let { if (Build.VERSION.SDK_INT >= 26) PendingIntent.getForegroundService(context, id, it, flags) else PendingIntent.getService(context, id, it, flags) }
         val exact = Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()
+        // Goes off every minute while recording. It does nothing unless the app was closed, and then carries on with the recording.
+        // Not "while idle", because Android limits those, and the next recording needs one.
+        val check = start(2)
+        val checkAt = Schedule.nextCheck(list, now)
+        when {
+            checkAt == null -> alarms.cancel(check)
+            exact -> alarms.setExact(AlarmManager.RTC_WAKEUP, checkAt, check)
+            else -> alarms.set(AlarmManager.RTC_WAKEUP, checkAt, check)
+        }
+        val wake = start(1)
+        val next = Schedule.nextStart(list, now) ?: return alarms.cancel(wake)
         if (exact) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, maxOf(next, now), wake)
         else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, maxOf(next, now), wake)
     }

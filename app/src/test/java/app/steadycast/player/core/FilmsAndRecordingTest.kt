@@ -250,6 +250,9 @@ $url/2.m3u8
         assertEquals(listOf("on"), Schedule.due(now, 50).map { it.id })
         assertEquals("Only what never started is missed", listOf("RECORDING", "RECORDING", "FAILED", "SCHEDULED", "DONE"), Schedule.expire(all, 50).map { it.state.name })
         assertEquals(80L, Schedule.nextStart(now.drop(1), 50))
+        assertEquals("Checked every minute while recording", 60_050L, Schedule.nextCheck(all.take(1), 50))
+        assertEquals("And until it has started", 60_050L, Schedule.nextCheck(now.take(1), 50))
+        assertNull("Nothing should be recording", Schedule.nextCheck(all.drop(1), 50))
         assertEquals(listOf("on"), Schedule.overlapping(now, now[3]).map { it.id })
         assertEquals("Rail Sea 12 on-2.ts", Schedule.fileName(now[0].copy(title = "Rail/Sea: 12?"), 1, "ts").replace("RailSea", "Rail Sea"))
     }

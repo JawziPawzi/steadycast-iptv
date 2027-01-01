@@ -8,9 +8,13 @@ import com.google.gson.Gson
 import app.steadycast.player.core.CustomGroup
 import app.steadycast.player.core.Progress
 import app.steadycast.player.core.Reminder
+import app.steadycast.player.core.SavedCopies
 import app.steadycast.player.core.Settings
 import app.steadycast.player.core.Source
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.security.GeneralSecurityException
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -44,25 +48,45 @@ data class AppConfig(
 /** Settings on this device only, encrypted with a key held by the Android Keystore. */
 class Store(context: Context) {
     private val file = AtomicFile(File(context.filesDir, "config.bin"))
+    private val copies = SavedCopies(file.baseFile)
     private val gson = Gson()
+    private var unread = false
+    /** Whether [load] had to use an older copy. */
+    var fromCopy = false
+        private set
 
     /** Returns null if saved settings exist but can't be read. */
     fun load(): AppConfig? = synchronized(LOCK) {
-        if (!file.baseFile.exists()) return AppConfig()
-        try {
-            val bytes = file.readFully()
-            val cipher = Cipher.getInstance(CIPHER)
-            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, IV))
-            fromJson(cipher.doFinal(bytes, IV, bytes.size - IV))
-        } catch (e: Exception) {
-            null
+        unread = false
+        fromCopy = false
+        repeat(3) { attempt ->
+            // The Keystore sometimes fails for a moment, mostly just after the device starts.
+            if (attempt > 0) Thread.sleep(300)
+            // Reading first also brings back what AtomicFile kept from an unfinished save.
+            val bytes = try { file.readFully() } catch (e: FileNotFoundException) { null } catch (e: IOException) { ByteArray(0) }
+            if (bytes == null && !copies.any()) return AppConfig()
+            copies.load(bytes, ::decrypt) { it.sources.isEmpty() }?.let { found ->
+                // Before settling for a copy, give the file itself every chance.
+                if (!found.fromCopy || attempt == 2) { fromCopy = found.fromCopy; return found.value }
+            }
         }
+        unread = true
+        null
+    }
+
+    private fun decrypt(bytes: ByteArray): AppConfig {
+        val key = savedKey() ?: throw GeneralSecurityException("No key")
+        val cipher = Cipher.getInstance(CIPHER)
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, bytes, 0, IV))
+        return fromJson(cipher.doFinal(bytes, IV, bytes.size - IV))
     }
 
     fun toJson(config: AppConfig) = gson.toJson(config).toByteArray(Charsets.UTF_8)
     fun fromJson(json: ByteArray): AppConfig = gson.fromJson(String(json, Charsets.UTF_8), AppConfig::class.java)
 
     fun save(config: AppConfig) = synchronized(LOCK) {
+        if (unread) copies.setAside()
+        unread = false
         val cipher = Cipher.getInstance(CIPHER)
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val body = cipher.doFinal(toJson(config))
@@ -71,15 +95,18 @@ class Store(context: Context) {
             out.write(cipher.iv)
             out.write(body)
             file.finishWrite(out)
-        } catch (e: java.io.IOException) {
+        } catch (e: IOException) {
             file.failWrite(out)
             throw e
         }
     }
 
+    private fun savedKey(): SecretKey? =
+        known ?: (KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.getKey(ALIAS, null) as? SecretKey)?.also { known = it }
+
+    /** Makes one if there isn't any. Only for saving: a new key would leave everything saved before unreadable. */
     private fun key(): SecretKey {
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        savedKey()?.let { return it }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
             init(
                 KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -87,13 +114,15 @@ class Store(context: Context) {
                     .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                     .build(),
             )
-            generateKey()
+            generateKey().also { known = it }
         }
     }
 
     private companion object {
         // For every Store, as a recording has its own: AtomicFile drops a save that a read overlaps.
         val LOCK = Any()
+        /** Kept so that a passing Keystore fault can't lead to a second key. */
+        var known: SecretKey? = null
         const val CIPHER = "AES/GCM/NoPadding"
         const val ALIAS = "config"
         const val IV = 12

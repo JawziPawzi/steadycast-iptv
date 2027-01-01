@@ -59,12 +59,13 @@ class RecordingService : Service() {
                 finishIfIdle()
             }
         }
-        Recordings.arm(this)
         finishIfIdle()
+        // Android may not let a sticky service back into the foreground. The alarm set by [Recordings.arm] is allowed to.
         return START_NOT_STICKY
     }
 
     private fun finishIfIdle() {
+        Recordings.arm(this)
         if (busy.isNotEmpty()) return refresh()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()

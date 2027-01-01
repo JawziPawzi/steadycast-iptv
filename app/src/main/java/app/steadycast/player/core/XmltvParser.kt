@@ -1,5 +1,6 @@
 package app.steadycast.player.core
 
+import java.io.IOException
 import java.io.InputStream
 import java.io.StringReader
 import java.text.ParseException
@@ -9,14 +10,18 @@ import java.util.TimeZone
 import javax.xml.parsers.SAXParserFactory
 import org.xml.sax.Attributes
 import org.xml.sax.InputSource
+import org.xml.sax.SAXException
 import org.xml.sax.helpers.DefaultHandler
 
 object XmltvParser {
-    /** Keeps only programmes that overlap [from, to), so week-long guides stay small in memory. */
-    fun parse(input: InputStream, from: Long, to: Long): Map<String, List<Programme>> {
+    /**
+     * Keeps only programmes that overlap [from, to), so week-long guides stay small in memory.
+     * If the file is damaged or cut off, calls [onCut] and returns what came before that. Throws if that's nothing.
+     */
+    fun parse(input: InputStream, from: Long, to: Long, onCut: () -> Unit = {}): Map<String, List<Programme>> {
         val out = HashMap<String, MutableList<Programme>>()
         val names = HashMap<String, MutableList<String>>()
-        SAXParserFactory.newInstance().newSAXParser().parse(input, object : DefaultHandler() {
+        val handler = object : DefaultHandler() {
             var channel = ""
             var start = 0L
             var stop = 0L
@@ -60,7 +65,16 @@ object XmltvParser {
                 }
                 text.setLength(0)
             }
-        })
+        }
+        try {
+            SAXParserFactory.newInstance().newSAXParser().parse(InputSource(XmlRepair.open(input)), handler)
+        } catch (e: SAXException) {
+            if (out.isEmpty()) throw IOException("The guide can't be read")
+            onCut()
+        } catch (e: IOException) {
+            if (out.isEmpty()) throw e
+            onCut()
+        }
         val sorted = HashMap<String, List<Programme>>()
         out.forEach { (id, list) -> sorted[id] = list.sortedBy { it.start } }
         // Let playlists that carry no guide id match on the channel name instead.

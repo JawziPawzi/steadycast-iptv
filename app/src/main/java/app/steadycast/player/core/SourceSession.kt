@@ -22,6 +22,9 @@ class SourceSession(
     private val filmOwners = ConcurrentHashMap<FilmKind, Endpoint>()
     private val details = ConcurrentHashMap<Pair<String, String>, FilmDetails>()
     private val zones = ConcurrentHashMap<String, String>()
+    /** Whether only the first part of the guide could be read. */
+    @Volatile var guideCut = false
+        private set
     @Volatile private var xmltv: Map<String, List<Programme>>? = null
 
     /** Loads the channel list from the first address that works. */
@@ -156,7 +159,9 @@ class SourceSession(
         if (url.isBlank()) return source.kind == SourceKind.XTREAM
         val days = catalogs.values.maxOfOrNull { list -> list.maxOfOrNull { it.catchupDays } ?: 0 } ?: 0
         val past = maxOf(6 * HOUR, minOf(days, 3) * 24 * HOUR)
-        xmltv = fetcher.open(url).use { XmltvParser.parse(maybeGunzip(it), now() - past, now() + 36 * HOUR) }
+        var cut = false
+        xmltv = fetcher.open(url).use { XmltvParser.parse(maybeGunzip(it), now() - past, now() + 36 * HOUR) { cut = true } }
+        guideCut = cut
         return true
     }
 

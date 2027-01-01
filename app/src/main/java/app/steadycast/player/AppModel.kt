@@ -108,6 +108,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var shown by mutableStateOf<List<Channel>>(emptyList()); private set
     var loading by mutableIntStateOf(0); private set
     var problem by mutableStateOf<String?>(null)
+    /** What's wrong with each source's guide, by source id. */
+    val guideProblems = mutableStateMapOf<String, String>()
     var statuses by mutableStateOf<Map<String, EndpointStatus>>(emptyMap()); private set
     var activeIds by mutableStateOf<Set<String>>(emptySet()); private set
     var now by mutableLongStateOf(System.currentTimeMillis()); private set
@@ -150,10 +152,17 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 Recordings.arm(app)
                 store.load()
             }
-            if (loaded == null) problem = "Your saved servers couldn't be read. Please add them again."
+            if (loaded == null) problem = "Your saved servers couldn't be read. Close the app and open it again. If that doesn't help, add them again."
             config = loaded ?: AppConfig()
             player.configure(settings)
-            BootReceiver.set(app, settings.startOnBoot)
+            if (loaded != null) BootReceiver.set(app, settings.startOnBoot)
+            if (store.fromCopy) {
+                update(config)
+                popup = Popup.Choose(
+                    "Your settings were recovered", listOf(Popup.Option("OK") {}),
+                    "The latest ones couldn't be read, so these are from an earlier time you opened the app. Recent changes may be missing.",
+                )
+            }
             ready = true
             showFirstGroup()
             config.sources.forEach { reload(it) }
@@ -696,7 +705,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val next = withContext(Dispatchers.Default) { Backup.open(file, password)?.let { runCatching { store.fromJson(it) }.getOrNull() } } ?: return false
         player.clear()
         loads.values.forEach { it.cancel() }
-        loads.clear(); sessions.clear(); bySource.clear(); epg.clear(); epgAt.clear()
+        loads.clear(); sessions.clear(); bySource.clear(); guideProblems.clear(); epg.clear(); epgAt.clear()
         library.reset()
         customGroup = null
         update(next)
@@ -761,6 +770,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         loads.remove(source.id)?.cancel()
         sessions.remove(source.id)
         bySource.remove(source.id)
+        guideProblems.remove(source.id)
         library.reset()
         if (player.channel?.sourceId == source.id) player.clear()
         update(
@@ -811,7 +821,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 publishChannels()
                 refreshStatuses()
                 openLastChannel()
-                val guide = withContext(Dispatchers.IO) { runCatching { s.loadGuide() }.getOrDefault(false) }
+                val result = withContext(Dispatchers.IO) { runCatching { s.loadGuide() } }
+                val guide = result.getOrDefault(false)
+                val wrong = when {
+                    result.isFailure -> "${source.name}: its TV guide couldn't be loaded."
+                    s.guideCut -> "${source.name}: part of its TV guide couldn't be read, so some programs are missing."
+                    else -> null
+                }
+                if (wrong == null) guideProblems.remove(source.id) else if (guideProblems.put(source.id, wrong) != wrong) say(wrong)
                 if (guide) {
                     epgAt.keys.removeAll { it.startsWith(source.id + "|") && epg[it].isNullOrEmpty() }
                     guideVersion++

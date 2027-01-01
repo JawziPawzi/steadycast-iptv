@@ -30,6 +30,13 @@ object Schedule {
     fun nextStart(all: List<Recording>, now: Long): Long? = all.filter { it.waiting(now) }.minOfOrNull { it.start }
 
     /**
+     * When to make sure a recording that should be running still is, or null if none should be.
+     * Android can end the app partway through one without telling it.
+     */
+    fun nextCheck(all: List<Recording>, now: Long): Long? =
+        if (all.any { it.start <= now && it.stop > now && (it.state == RecordingState.RECORDING || it.state == RecordingState.SCHEDULED) }) now + 60_000 else null
+
+    /**
      * Tidies the list after the app or device restarted. A recording cut off by that carries on if
      * there's time left, and one whose time went by while the device was off is marked as missed.
      */

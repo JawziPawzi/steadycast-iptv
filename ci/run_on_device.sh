@@ -25,6 +25,25 @@ adb logcat -d > shots/logcat.txt
 grep SteadycastTest shots/logcat.txt
 grep -q '^OK (' shots/result.txt || exit 1
 
+# A recording has to carry on by itself if Android ends the app partway through it.
+t=$(($(date +%s) * 1000))
+cat > shots/recordings.json <<JSON
+[{"id":"kill-test","sourceId":"s","channelKey":"s|field sports","channelName":"Field Sports","title":"Cut off","start":$((t - 1000)),"stop":$((t + 600000)),"state":"SCHEDULED","files":[],"bytes":0,"note":""}]
+JSON
+adb shell "run-as $app sh -c 'cat > files/recordings.json'" < shots/recordings.json
+parts() { adb shell "run-as $app cat files/recordings.json" | grep -o 'Cut off kill-tes[^"]*' | wc -l; }
+wait_for_parts() { for _ in $(seq 50); do [ "$(parts)" -ge "$1" ] && return 0; sleep 3; done; return 1; }
+adb shell monkey -p "$app" 1 > /dev/null
+wait_for_parts 1 || { echo "The recording didn't start"; adb logcat -d > shots/logcat-killed.txt; exit 1; }
+adb shell input keyevent KEYCODE_HOME
+sleep 5
+old=$(adb shell pidof "$app")
+adb shell "run-as $app kill -9 $old"
+wait_for_parts 2 || { echo "The recording didn't carry on after the app was ended"; adb shell dumpsys alarm | grep -A8 "$app" > shots/alarms.txt; adb logcat -d > shots/logcat-killed.txt; exit 1; }
+echo "The recording carried on after the app was ended: process $old, then $(adb shell pidof "$app")"
+adb shell am force-stop "$app"
+adb shell "run-as $app rm files/recordings.json"
+
 # FeaturesTest leaves "Open when the device starts" on. Restart the device and see whether it does.
 adb shell appops set "$app" SYSTEM_ALERT_WINDOW allow
 # Ending a test force-stops the app, and Android tells a force-stopped app nothing until it's next opened.

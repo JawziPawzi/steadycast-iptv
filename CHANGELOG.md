@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.4.1
+
+- **Settings survive a failed read:** if your saved settings can't be read, the app tries again, then uses the last copy that worked. Before, it started empty and the next change replaced them.
+- **Recordings carry on** within about a minute if Android closes the app partway through one. Before, they waited until you next opened it.
+- **Guides with mistakes in them load:** one bad character no longer loses a playlist's whole TV guide. If a guide is damaged or cut off, you get the part before that, and **Servers** says so.
+
 ## 3.4
 
 - **Movies and Series open on For you:** rows of suggestions instead of one long list. New releases, recently added, highly rated, picks that change daily, and more like what you've watched, followed by your provider's groups, the ones you watch first.

@@ -116,6 +116,7 @@ fun ServersScreen(model: AppModel) {
             model.problem?.let { NoticeBar(it) }
             model.config.sources.forEach { s ->
                 Label(s.name, 17 to 21, Modifier.padding(top = 10.dp), FontWeight.SemiBold)
+                model.guideProblems[s.id]?.let { NoticeBar(it) }
                 s.endpoints.forEachIndexed { i, e ->
                     val on = selected == (s.id to e.id)
                     val pick = { selected = s.id to e.id }

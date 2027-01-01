@@ -122,6 +122,68 @@ class CoreTest {
         assertEquals(XmltvParser.time("20261228020000"), g["a.x"]!![0].start)
     }
 
+    private fun guide(body: String, head: String = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>") = "$head<tv>$body</tv>"
+    private fun programme(title: String, hour: Int = 1) = """<programme start="202612280${hour}0000" stop="202612280${hour + 1}0000" channel="a"><title>$title</title></programme>"""
+    private fun titles(x: ByteArray, onCut: () -> Unit = { fail("Should have read all of it") }): List<String> {
+        val from = XmltvParser.time("20261228000000 +0000")
+        return XmltvParser.parse(x.inputStream(), from, from + 86_400_000, onCut)["a"].orEmpty().map { it.title }
+    }
+
+    @Test fun guideWithMistakesIsStillRead() {
+        fun one(title: String) = titles(guide(programme(title) + programme("After", 2)).toByteArray()).also { assertEquals("After", it[1]) }[0]
+        assertEquals("Rail & Sea", one("Rail & Sea"))
+        assertEquals("R&B; A&E", one("R&B; A&E"))
+        assertEquals("Caf&eacute;", one("Caf&eacute;"))
+        assertEquals("Tom < Jerry", one("Tom < Jerry"))
+        assertEquals("Bell", one("Be\u0007l\u0000l&#7;&#x0;"))
+        assertEquals("\uD83D\uDE00 \u00E9\u00E9 <&>\"'", one("\uD83D\uDE00 &#233;&#xE9; &lt;&amp;&gt;&quot;&apos;"))
+        assertEquals("a & b &amp; < c ]] d & e", one("<![CDATA[a & b &amp; < c ]] d]]> & e"))
+        // Long enough for a mistake to fall across every edge of the reader's buffer.
+        val long = (0 until 9_000).joinToString("") { "a&b &amp; <" + " " }
+        assertEquals((0 until 9_000).joinToString("") { "a&b & < " }.trim(), one(long))
+    }
+
+    @Test fun guideInOtherEncodings() {
+        assertEquals(listOf("Caf\u00E9"), titles(guide(programme("Caf\u00E9"), "<?xml version='1.0' encoding='ISO-8859-1'?>").toByteArray(Charsets.ISO_8859_1)))
+        assertEquals(listOf("Caf\uFFFD!"), titles(guide(programme("Caf\u00E9!")).toByteArray(Charsets.ISO_8859_1)))
+        assertEquals(listOf("Caf\u00E9"), titles(guide(programme("Caf\u00E9"), "<?xml version=\"1.0\" encoding=\"UTF-16\"?>").toByteArray(Charsets.UTF_16)))
+        assertEquals(listOf("A"), titles("\uFEFF\n ${guide(programme("A"))}".toByteArray()))
+    }
+
+    @Test fun damagedGuideKeepsWhatCameBefore() {
+        var cuts = 0
+        assertEquals(listOf("A"), titles(guide(programme("A") + "</oops>" + programme("B", 2)).toByteArray()) { cuts++ })
+        assertEquals(listOf("A"), titles(guide(programme("A") + programme("B", 2)).substringBefore("B").toByteArray()) { cuts++ })
+        val zipped = java.io.ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { it.write(guide(programme("A") + (0..4_000).joinToString("") { programme("${it * 7919}", 2) }).toByteArray()) } }.toByteArray()
+        val from = XmltvParser.time("20261228000000 +0000")
+        val half = XmltvParser.parse(maybeGunzip(zipped.copyOf(zipped.size / 2).inputStream()), from, from + 86_400_000) { cuts++ }
+        assertEquals("A", half["a"]!!.first().title)
+        assertEquals(3, cuts)
+        assertThrows(IOException::class.java) { titles("Not found".toByteArray()) }
+        assertThrows(IOException::class.java) { titles("<html><p>Not found</html>".toByteArray()) }
+    }
+
+    @Test fun savedCopies() {
+        val dir = java.nio.file.Files.createTempDirectory("copies").toFile()
+        val main = java.io.File(dir, "config")
+        var broken = false
+        val copies = SavedCopies(main)
+        fun load() = copies.load(main.readBytes(), { b -> if (broken) throw IOException() else String(b).also { require(it.startsWith("v")) } }, { it == "v" })?.let { it.value to it.fromCopy }
+        main.writeText("v one"); assertEquals("v one" to false, load())
+        main.writeText("damaged"); assertEquals("The last good one", "v one" to true, load())
+        // Nothing can be read, and something gets saved before it can be again.
+        main.writeText("v two"); assertEquals("v two" to false, load())
+        broken = true; assertNull(load())
+        copies.setAside(); main.writeText("v")
+        assertNull(load()); copies.setAside(); main.writeText("v")
+        broken = false
+        assertEquals("Comes back instead of the blank one", "v two" to true, load())
+        // Adding servers again means the old ones aren't wanted.
+        main.writeText("v three"); assertEquals("v three" to false, load())
+        main.writeText("v"); assertEquals("Removing them all doesn't bring old ones back", "v" to false, load())
+        dir.deleteRecursively()
+    }
+
     @Test fun guideRowFillsWindow() {
         val r = GuideLayout.row(listOf(Programme(0, 15, "a"), Programme(20, 40, "b"), Programme(35, 90, "c")), 10, 60)
         assertEquals(listOf("a", null, "b", "c"), r.map { it.programme?.title })

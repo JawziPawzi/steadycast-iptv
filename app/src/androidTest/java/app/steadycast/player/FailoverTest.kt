@@ -8,6 +8,7 @@ import app.steadycast.player.core.Health
 import app.steadycast.player.core.Programme
 import app.steadycast.player.core.Size
 import app.steadycast.player.core.ThemeName
+import java.io.File
 import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -30,6 +31,12 @@ class FailoverTest : DeviceTest() {
             assertEquals("A read must not undo a save", "$it", Store(app).load()!!.lastChannel)
         }
         reader.join()
+        // A damaged file mustn't cost anyone their servers.
+        File(app.filesDir, "config.bin").writeBytes(ByteArray(64))
+        Store(app).let {
+            assertEquals("The last good copy should be used", source, it.load()!!.sources.single())
+            assertTrue(it.fromCopy)
+        }
         Store(app).save(AppConfig(listOf(source)))
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
