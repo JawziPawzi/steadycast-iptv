@@ -167,9 +167,11 @@ private fun ForYou(model: AppModel, kind: FilmKind, all: List<FilmItem>, seen: M
     val placed = remember { mutableStateOf(false) }
     var on by remember { mutableStateOf<FilmItem?>(null) }
     var line by remember { mutableIntStateOf(start) }
+    var moves by remember { mutableIntStateOf(0) }
     if (tv) {
         // Keeps the row's name in view, which scrolling only as far as the posters would cut off.
-        LaunchedEffect(line) { state.animateScrollToItem(line.coerceIn(rows.indices)) }
+        // Every move asks again, because moving along the row stops a scroll that's still going.
+        LaunchedEffect(line, moves) { state.animateScrollToItem(line.coerceIn(rows.indices)) }
         LaunchedEffect(on?.key) {
             delay(700) // Skip what the remote is only passing.
             on?.let { model.library.loadDetails(it) }
@@ -186,7 +188,7 @@ private fun ForYou(model: AppModel, kind: FilmKind, all: List<FilmItem>, seen: M
             val enter: (FocusDirection) -> FocusRequester = { way ->
                 if ((way == FocusDirection.Up || way == FocusDirection.Down) && along.layoutInfo.visibleItemsInfo.any { it.index == spot }) back else FocusRequester.Default
             }
-            fun here(i: Int, f: FilmItem?) { view.spots[r.id] = i; view.row = r.id; line = n; if (f != null) on = f }
+            fun here(i: Int, f: FilmItem?) { view.spots[r.id] = i; view.row = r.id; line = n; moves++; if (f != null) on = f }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Label(if (r.group != null) model.groupName(r.title) else r.title, 18 to 21, Modifier.padding(horizontal = side), FontWeight.SemiBold, lines = 1)
                 LazyRow(Modifier.focusProperties { this.enter = enter }.focusGroup(), along, PaddingValues(horizontal = side), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -213,12 +215,8 @@ private fun ForYou(model: AppModel, kind: FilmKind, all: List<FilmItem>, seen: M
 @Composable
 private fun About(model: AppModel, f: FilmItem) {
     val d = model.library.details[f.key]
-    Box(Modifier.fillMaxWidth().height(176.dp)) {
-        val picture = d?.backdrop?.ifBlank { null }
-        if (picture != null) Box(Modifier.align(Alignment.TopEnd).width(312.dp).fillMaxHeight().clip(RoundedCornerShape(12.dp))) {
-            AsyncImage(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        }
-        Column(Modifier.fillMaxWidth(0.66f), Arrangement.spacedBy(7.dp)) {
+    Row(Modifier.fillMaxWidth().height(176.dp), Arrangement.spacedBy(28.dp)) {
+        Column(Modifier.weight(1f), Arrangement.spacedBy(7.dp)) {
             Label(f.title, 24 to 30, weight = FontWeight.SemiBold, lines = 1)
             val facts = listOfNotNull(
                 (d?.released?.takeIf { it.length >= 4 }?.take(4) ?: Showcase.year(f).takeIf { it > 0 }?.toString()), d?.seconds?.takeIf { it > 0 }?.let { length(it) },
@@ -226,6 +224,10 @@ private fun About(model: AppModel, f: FilmItem) {
             )
             Label(facts.joinToString("  \u00B7  ").ifEmpty { model.groupName(f.category) }, 15 to 17, color = Ink.Muted, lines = 1)
             if (!d?.plot.isNullOrBlank()) Label(d?.plot.orEmpty(), 15 to 17, lines = 3)
+        }
+        // The space is kept while there's no picture, so the words don't move when it arrives.
+        Box(Modifier.width(312.dp).fillMaxHeight().clip(RoundedCornerShape(12.dp))) {
+            d?.backdrop?.ifBlank { null }?.let { AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         }
     }
 }
