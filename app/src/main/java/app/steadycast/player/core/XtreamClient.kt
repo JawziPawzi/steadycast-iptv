@@ -111,6 +111,8 @@ class XtreamClient(private val fetcher: Fetcher) {
                         "rating" -> f = f.copy(rating = r.text()?.toFloatOrNull()?.takeIf { it.isFinite() } ?: 0f)
                         "added", "last_modified" -> f = f.copy(added = (r.text()?.toLongOrNull() ?: 0) * 1000)
                         "container_extension" -> f = f.copy(container = r.text().orEmpty())
+                        "genre" -> f = f.copy(genre = r.text().orEmpty().trim())
+                        "year", "releaseDate", "release_date" -> r.text()?.take(4)?.toIntOrNull()?.takeIf { it in 1900..2100 }?.let { f = f.copy(year = it) }
                         else -> r.skipValue()
                     }
                 }

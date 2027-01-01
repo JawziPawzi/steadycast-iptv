@@ -89,7 +89,7 @@ class FeaturesTest : DeviceTest() {
 
             // Movies
             ui { model.screen = Screen.MOVIES }
-            waitFor("movies") { model.library.items(FilmKind.MOVIE).size == 6 }
+            waitFor("movies") { model.library.items(FilmKind.MOVIE).size == 30 && !model.library.views.getValue(FilmKind.MOVIE).rows.isNullOrEmpty() }
             Thread.sleep(2_000)
             shot("8-movies")
             if (tv) press(KeyEvent.KEYCODE_DPAD_CENTER) else ui { model.showDetails(model.library.items(FilmKind.MOVIE)[0]) }
@@ -116,7 +116,39 @@ class FeaturesTest : DeviceTest() {
             shot("8d-resume")
             ui { model.play(Film.movie(movie)) }
             waitFor("the movie to resume") { model.player.playing && model.player.filmProgress().first > 28_000 }
-            ui { model.back() }
+            ui { model.back(); model.screen = Screen.MOVIES }
+
+            // The suggestions, now that something has been watched
+            val view = model.library.views.getValue(FilmKind.MOVIE)
+            waitFor("suggestions from what was watched") { view.rows.orEmpty().let { r -> r.firstOrNull()?.id == "watching" && r[0].items.single().key == movie.key && r.any { it.id == "like:0" } } }
+            assertTrue("French movies shouldn't be suggested", read { view.rows!!.none { r -> r.items.any { it.category.startsWith("FR") } } })
+            if (tv) {
+                ui { view.row = null; view.spots.clear(); model.screen = Screen.LIVE }
+                Thread.sleep(1_000)
+                ui { model.screen = Screen.MOVIES }
+                Thread.sleep(2_000)
+                fun where() = read { val r = view.rows!!.first { it.id == view.row }; r.id to r.items[view.spots[r.id]!!].key }
+                val ids = read { view.rows!!.map { it.id } }
+                press(KeyEvent.KEYCODE_DPAD_DOWN)
+                press(KeyEvent.KEYCODE_DPAD_RIGHT); press(KeyEvent.KEYCODE_DPAD_RIGHT)
+                val spot = where()
+                assertEquals(ids[1] to read { view.rows!![1].items[2].key }, spot)
+                waitFor("the title's description") { model.library.details[spot.second] != null }
+                Thread.sleep(1_500)
+                shot("8e-for-you")
+                press(KeyEvent.KEYCODE_DPAD_DOWN)
+                assertEquals("A new row starts at its first title", ids[2] to read { view.rows!![2].items[0].key }, where())
+                shot("8f-for-you-next-row")
+                press(KeyEvent.KEYCODE_DPAD_UP)
+                assertEquals("Going back up returns to the same title", spot, where())
+                press(KeyEvent.KEYCODE_DPAD_CENTER)
+                waitFor("the title to open") { model.screen == Screen.DETAILS && model.detail?.key == spot.second }
+                press(KeyEvent.KEYCODE_BACK)
+                waitFor("Back to the suggestions") { model.screen == Screen.MOVIES }
+                Thread.sleep(1_500)
+                press(KeyEvent.KEYCODE_DPAD_RIGHT)
+                assertEquals("Back should return to the same place", ids[1] to read { view.rows!![1].items[3].key }, where())
+            } else { Thread.sleep(2_000); shot("8e-for-you") }
 
             // Series, and going on to the next episode
             ui { model.screen = Screen.SERIES }

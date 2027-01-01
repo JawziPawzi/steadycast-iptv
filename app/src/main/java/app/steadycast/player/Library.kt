@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import app.steadycast.player.core.FilmDetails
 import app.steadycast.player.core.FilmItem
 import app.steadycast.player.core.FilmKind
+import app.steadycast.player.core.FilmRow
 import app.steadycast.player.core.LoginRejectedException
 import app.steadycast.player.core.SourceSession
 import java.io.IOException
@@ -29,9 +30,15 @@ class Library(private val scope: CoroutineScope, private val sessions: () -> Lis
     /** What someone is looking at on a shelf, kept so that coming back from a film returns to the same place. */
     class View {
         /** A provider's group, one of the names below, or null for everything. */
-        var group by mutableStateOf<String?>(null)
+        var group by mutableStateOf<String?>(HOME)
         var query by mutableStateOf("")
         var last: String? = null
+        /** The rows on the first page, and who they were made for: they mustn't show what has since been hidden or locked. */
+        var rows by mutableStateOf<List<FilmRow>?>(null)
+        var rowsFor: Any? = null
+        /** The row someone was in, and how far along each one. */
+        var row: String? = null
+        val spots = mutableStateMapOf<String, Int>()
     }
 
     val views = FilmKind.entries.associateWith { View() }
@@ -78,11 +85,13 @@ class Library(private val scope: CoroutineScope, private val sessions: () -> Lis
     /** Forgets everything, for when the servers change. */
     fun reset() {
         details.clear()
+        views.values.forEach { it.rows = null; it.row = null; it.spots.clear() }
         shelves.values.forEach { it.job?.cancel(); it.items = emptyList(); it.loading = false; it.problem = null; it.done = false }
     }
 
     companion object {
         // A provider's group can't contain these characters, so the names can't clash.
+        const val HOME = "\u0000home"
         const val FAVORITES = "\u0000favorites"
         const val WATCHING = "\u0000watching"
     }

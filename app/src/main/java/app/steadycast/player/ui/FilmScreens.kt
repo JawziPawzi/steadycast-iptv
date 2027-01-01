@@ -22,16 +22,25 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +58,11 @@ import app.steadycast.player.core.FilmKind
 import app.steadycast.player.core.FilmSort
 import app.steadycast.player.core.Films
 import app.steadycast.player.core.Progress
+import app.steadycast.player.core.Showcase
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** What someone may see: nothing from hidden groups, and nothing from locked ones until the PIN is entered. */
 fun AppModel.allowedFilms(kind: FilmKind): List<FilmItem> {
@@ -79,7 +93,7 @@ fun FilmsScreen(model: AppModel, kind: FilmKind) {
     val groups = remember(library.items(kind), c.hiddenGroups) { library.items(kind).filter { it.groupKey !in c.hiddenGroups && it.category.isNotBlank() }.distinctBy { it.groupKey } }
     val list = remember(all, view.group, view.query, c.settings.filmSort, c.favoriteFilms, if (view.group == Library.WATCHING) seen else null) {
         val from = when (view.group) {
-            null -> all
+            null, Library.HOME -> all
             Library.FAVORITES -> all.filter { it.key in c.favoriteFilms }
             Library.WATCHING -> all.filter { f -> seen[f.key]?.let { kind == FilmKind.SERIES || it.started } == true }.sortedByDescending { seen.getValue(it.key).at }
             else -> all.filter { it.category == view.group }
@@ -88,11 +102,13 @@ fun FilmsScreen(model: AppModel, kind: FilmKind) {
         val found = if (q.isEmpty()) from else from.filter { it.title.contains(q, true) }
         if (view.group == Library.WATCHING) found else Films.sort(found, c.settings.filmSort)
     }
+    val home = view.group == Library.HOME && view.query.isBlank()
     fun pick(group: String?) { view.last = null; view.group = group }
     fun open(f: FilmItem) = if (model.isLocked(f)) model.withPin { pick(f.category) } else pick(f.category)
 
     if (tv) Row(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.width(270.dp).fillMaxHeight().background(Ink.Bar).padding(horizontal = 12.dp), contentPadding = PaddingValues(vertical = 28.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            item { Shelf("For you", view.group == Library.HOME) { pick(Library.HOME) } }
             item { Shelf("All ${kind.label.lowercase()}", view.group == null) { pick(null) } }
             item { Shelf("Continue watching", view.group == Library.WATCHING) { pick(Library.WATCHING) } }
             item { Shelf("Favorites", view.group == Library.FAVORITES) { pick(Library.FAVORITES) } }
@@ -104,23 +120,113 @@ fun FilmsScreen(model: AppModel, kind: FilmKind) {
         Column(Modifier.weight(1f).padding(start = 28.dp, end = 40.dp, top = 28.dp), Arrangement.spacedBy(14.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Field(view.query, { view.query = it }, "Search ${kind.label.lowercase()}", Modifier.weight(1f))
-                Action(c.settings.filmSort.label) { model.filmSortMenu() }
+                if (!home) Action(c.settings.filmSort.label) { model.filmSortMenu() }
             }
-            Posters(model, kind, list, seen, view)
+            if (home) ForYou(model, kind, all, seen, view, ::open) else Posters(model, kind, list, seen, view)
         }
     } else Column(Modifier.fillMaxSize().padding(top = 20.dp), Arrangement.spacedBy(12.dp)) {
         Row(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Field(view.query, { view.query = it }, "Search ${kind.label.lowercase()}", Modifier.weight(1f))
-            Action("Sort") { model.filmSortMenu() }
+            if (!home) Action("Sort") { model.filmSortMenu() }
         }
         LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { Chip("For you", view.group == Library.HOME) { pick(Library.HOME) } }
             item { Chip("All", view.group == null) { pick(null) } }
             item { Chip("Continue watching", view.group == Library.WATCHING) { pick(Library.WATCHING) } }
             item { Chip("Favorites", view.group == Library.FAVORITES) { pick(Library.FAVORITES) } }
             items(groups, key = { it.groupKey }) { f -> Chip(model.groupName(f.category), view.group == f.category, { model.filmGroupMenu(f) }) { open(f) } }
             hiddenShelf(model, kind)
         }
-        Posters(model, kind, list, seen, view)
+        if (home) ForYou(model, kind, all, seen, view, ::open) else Posters(model, kind, list, seen, view)
+    }
+}
+
+/** Rows of suggestions, like a streaming service. On a TV, the title the remote is on is described above them. */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun ForYou(model: AppModel, kind: FilmKind, all: List<FilmItem>, seen: Map<String, Progress>, view: Library.View, more: (FilmItem) -> Unit) {
+    val tv = LocalIsTv.current
+    val c = model.config
+    val allowed = listOf(c.hiddenGroups, c.lockedGroups, c.pin, model.unlocked)
+    LaunchedEffect(all, seen, c.favoriteFilms) {
+        val made = withContext(Dispatchers.Default) { Showcase.rows(all, seen, c.favoriteFilms, Locale.getDefault().language, System.currentTimeMillis()) }
+        view.rowsFor = allowed
+        view.rows = made
+    }
+    val rows = view.rows?.takeIf { view.rowsFor == allowed }
+    // Loading, trouble and an empty library look the same here as in the full list.
+    if (rows.isNullOrEmpty()) return Posters(model, kind, emptyList(), seen, view)
+    val problem = model.library.problem(kind)
+    if (problem != null) Row(Modifier.padding(horizontal = if (tv) 0.dp else 20.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        NoticeBar(problem)
+        Action("Try again") { model.library.open(kind) }
+    }
+
+    val start = remember { rows.indexOfFirst { it.id == view.row }.coerceAtLeast(0) }
+    val state = rememberLazyListState(start)
+    val placed = remember { mutableStateOf(false) }
+    var on by remember { mutableStateOf<FilmItem?>(null) }
+    var line by remember { mutableIntStateOf(start) }
+    if (tv) {
+        // Keeps the row's name in view, which scrolling only as far as the posters would cut off.
+        LaunchedEffect(line) { state.animateScrollToItem(line.coerceIn(rows.indices)) }
+        LaunchedEffect(on?.key) {
+            delay(700) // Skip what the remote is only passing.
+            on?.let { model.library.loadDetails(it) }
+        }
+        About(model, on ?: rows[start].items[0])
+    }
+    val side = if (tv) 0.dp else 20.dp
+    LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 20.dp)) {
+        itemsIndexed(rows, key = { _, r -> r.id }) { n, r ->
+            val spot = (view.spots[r.id] ?: 0).coerceIn(0, r.items.size)
+            val along = rememberLazyListState((spot - 1).coerceAtLeast(0))
+            val back = remember { FocusRequester() }
+            // Up and Down return to where this row was left.
+            val enter: (FocusDirection) -> FocusRequester = { way ->
+                if ((way == FocusDirection.Up || way == FocusDirection.Down) && along.layoutInfo.visibleItemsInfo.any { it.index == spot }) back else FocusRequester.Default
+            }
+            fun here(i: Int, f: FilmItem?) { view.spots[r.id] = i; view.row = r.id; line = n; if (f != null) on = f }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Label(if (r.group != null) model.groupName(r.title) else r.title, 18 to 21, Modifier.padding(horizontal = side), FontWeight.SemiBold, lines = 1)
+                LazyRow(Modifier.focusProperties { this.enter = enter }.focusGroup(), along, PaddingValues(horizontal = side), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    fun spotted(i: Int) = (if (i == spot) Modifier.focusRequester(back) else Modifier)
+                    itemsIndexed(r.items, key = { _, f -> f.key }) { i, f ->
+                        FilmTile(
+                            model, f, seen[f.key], Modifier.width(if (tv) 142.dp else 116.dp).then(spotted(i)).then(if (n == start && i == spot) Modifier.autoFocus(placed) else Modifier),
+                            { here(i, f) },
+                        ) { here(i, f); model.showDetails(f) }
+                    }
+                    if (r.group != null) item(key = "more") {
+                        Tap(
+                            { more(r.group) }, Modifier.width(if (tv) 142.dp else 116.dp).aspectRatio(2f / 3f).then(spotted(r.items.size))
+                                .then(if (n == start && spot == r.items.size) Modifier.autoFocus(placed) else Modifier),
+                            Ink.Card, shape = RoundedCornerShape(10.dp), onFocus = { here(r.items.size, null) },
+                        ) { Label("See all", 16 to 18, weight = FontWeight.SemiBold) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun About(model: AppModel, f: FilmItem) {
+    val d = model.library.details[f.key]
+    Box(Modifier.fillMaxWidth().height(176.dp)) {
+        val picture = d?.backdrop?.ifBlank { null }
+        if (picture != null) Box(Modifier.align(Alignment.TopEnd).width(312.dp).fillMaxHeight().clip(RoundedCornerShape(12.dp))) {
+            AsyncImage(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        Column(Modifier.fillMaxWidth(0.66f), Arrangement.spacedBy(7.dp)) {
+            Label(f.title, 24 to 30, weight = FontWeight.SemiBold, lines = 1)
+            val facts = listOfNotNull(
+                (d?.released?.takeIf { it.length >= 4 }?.take(4) ?: Showcase.year(f).takeIf { it > 0 }?.toString()), d?.seconds?.takeIf { it > 0 }?.let { length(it) },
+                f.rating.takeIf { it > 0 }?.let { "Rated %.1f".format(it) }, (d?.genre?.ifBlank { null } ?: f.genre.ifBlank { null }),
+            )
+            Label(facts.joinToString("  \u00B7  ").ifEmpty { model.groupName(f.category) }, 15 to 17, color = Ink.Muted, lines = 1)
+            if (!d?.plot.isNullOrBlank()) Label(d?.plot.orEmpty(), 15 to 17, lines = 3)
+        }
     }
 }
 
@@ -169,18 +275,20 @@ private fun Posters(model: AppModel, kind: FilmKind, list: List<FilmItem>, seen:
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         itemsIndexed(list, key = { _, f -> f.key }) { i, f ->
-            Tap(
-                { view.last = f.key; model.showDetails(f) }, (if (i == at) Modifier.autoFocus(placed) else Modifier).fillMaxWidth(),
-                Ink.Card, align = Alignment.TopStart, shape = RoundedCornerShape(10.dp), label = "Open", onHold = { model.filmMenu(f) },
-            ) {
-                Column {
-                    Poster(f.poster, f.title, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
-                    val p = seen[f.key]?.takeIf { it.started }
-                    Box(Modifier.fillMaxWidth().height(3.dp)) { if (p != null) Box(Modifier.fillMaxWidth(p.part).height(3.dp).background(Ink.Good)) }
-                    Label(f.title, 14 to 15, Modifier.padding(horizontal = 8.dp, vertical = 6.dp).heightIn(min = if (tv) 42.dp else 38.dp), FontWeight.Medium, lines = 2)
-                }
-            }
+            FilmTile(model, f, seen[f.key], (if (i == at) Modifier.autoFocus(placed) else Modifier).fillMaxWidth()) { view.last = f.key; model.showDetails(f) }
         }
+    }
+}
+
+@Composable
+private fun FilmTile(model: AppModel, f: FilmItem, progress: Progress?, modifier: Modifier, onFocus: () -> Unit = {}, click: () -> Unit) = Tap(
+    click, modifier, Ink.Card, align = Alignment.TopStart, shape = RoundedCornerShape(10.dp), label = "Open", onFocus = onFocus, onHold = { model.filmMenu(f) },
+) {
+    Column {
+        Poster(f.poster, f.title, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
+        val p = progress?.takeIf { it.started }
+        Box(Modifier.fillMaxWidth().height(3.dp)) { if (p != null) Box(Modifier.fillMaxWidth(p.part).height(3.dp).background(Ink.Good)) }
+        Label(f.title, 14 to 15, Modifier.padding(horizontal = 8.dp, vertical = 6.dp).heightIn(min = if (LocalIsTv.current) 42.dp else 38.dp), FontWeight.Medium, lines = 2)
     }
 }
 
@@ -311,7 +419,7 @@ private fun AppModel.filmGroupMenu(f: FilmItem) {
     popup = Popup.Choose(
         groupName(f.category),
         listOf(
-            Option("Hide group", "Show hidden, at the end of the list, brings it back") { library.views.getValue(f.kind).group = null; setHidden(listOf(f.groupKey), true) },
+            Option("Hide group", "Show hidden, at the end of the list, brings it back") { library.views.getValue(f.kind).group = Library.HOME; setHidden(listOf(f.groupKey), true) },
             Option(if (locked) "Unlock group" else "Lock group", "Keeps everything in it out of sight until you enter your PIN") { lockGroup(f.groupKey, !locked) },
         ),
     )

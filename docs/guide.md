@@ -108,6 +108,8 @@ Hold OK on a channel or program and choose **Record**, or use the controls while
 
 These come from Xtream servers, and from playlist entries whose address is a video file or contains `/movie/` or `/series/`. Playlist episodes need a name like `Show S01E02`.
 
+Both open on **For you**: rows of suggestions based on what you've watched and the ratings and dates your provider gives. Groups marked as another language are left out unless you watch something in them, and so are adult groups. Find those, and everything else, in the full list and the groups beside it. Hiding groups you don't want improves the suggestions. All of it is worked out on your device.
+
 Hold OK on a group to hide or lock it. Locked groups stay out of the lists and search until you enter your PIN.
 
 ## Multiview

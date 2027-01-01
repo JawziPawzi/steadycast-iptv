@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.4
+
+- **Movies and Series open on For you:** rows of suggestions instead of one long list. New releases, recently added, highly rated, picks that change daily, and more like what you've watched, followed by your provider's groups, the ones you watch first.
+- On a TV, the title you're on is described above the rows.
+- Suggestions are worked out on your device from your provider's own information. Nothing about what you watch is sent anywhere.
+
 ## 3.3
 
 - **Tidier group names:** Settings > TV guide > Group prefixes to remove does for groups what 3.2 did for channels, movie and series groups included.

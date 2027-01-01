@@ -17,6 +17,9 @@ data class FilmItem(
     val added: Long = 0,
     val container: String = "",
     val directUrl: String = "",
+    /** These two are blank and 0 on servers that only give them with the details. */
+    val genre: String = "",
+    val year: Int = 0,
 ) {
     /** For hiding and locking. The kind is part of it, so a movie group never affects a channel group. */
     val groupKey: String get() = "$sourceId|${kind.name.lowercase(Locale.ROOT)}:$category"

@@ -12,6 +12,11 @@ VIDEO_SECONDS = 240
 HOST = "http://10.0.2.2:9002"
 COLORS = [((27, 58, 75), (224, 122, 95)), ((61, 64, 91), (242, 204, 143)), ((38, 70, 83), (42, 157, 143)), ((73, 34, 91), (231, 111, 81)), ((20, 54, 66), (163, 206, 241)), ((52, 78, 65), (218, 215, 205))]
 FILMS = ["The Long Platform (2021)", "Coastline by Rail", "Winter Cup", "A Quiet Harbor", "Bread School: The Movie", "Second Stage"]
+# Title, group and rating. They come after the six above, which some tests count on.
+MORE = [(f"{name} ({2026 - i % 14 if i % 3 else time.localtime().tm_year})", str(1 + i % 4), 5 + (i * 7 % 45) / 10) for i, name in enumerate([
+    "Salt and Signal", "The Ninth Lantern", "Paper Rivers", "Night Ferry", "Winter Cup 2", "Orchard Street", "Two Left Turns", "The Quiet Engine",
+    "Glass Mountain", "Moss and Pip: Lost", "A Map of Rain", "Copper Sky", "The Last Tram", "Foghorn", "Small Hours", "Northbound",
+    "The Clockmaker's Dog", "Tin Roof Summer", "Kingfisher", "Half a Harbor", "Snow on the Line", "The Understudy", "Driftwood", "Marmalade"])]
 NAMES = ["Northline News", "Harbor 5", "Field Sports", "Kitchen Table", "Late Reel", "Little Orchard", "Second Stage", "Open Road",
          "US: CNN HD", "US| FOX 32 Chicago", "US: ESPN 2 FHD", "US: ABC 7 Chicago WLS HD"]
 SHOWS = ["Evening Report", "Coastline by Rail", "Winter Cup", "Bread School", "The Long Platform", "Moss and Pip"]
@@ -119,11 +124,12 @@ class Handler(BaseHTTPRequestHandler):
                 start += length
             return {"epg_listings": out}
         if action == "get_vod_categories":
-            return [{"category_id": "1", "category_name": "Drama"}, {"category_id": "2", "category_name": "Documentary"}]
+            return [{"category_id": "1", "category_name": "Drama"}, {"category_id": "2", "category_name": "Documentary"}, {"category_id": "3", "category_name": "EN| Comedy"}, {"category_id": "4", "category_name": "FR| Action"}]
         if action == "get_vod_streams":
-            return [{"num": i + 1, "name": n, "stream_id": 500 + i, "stream_icon": f"{HOST}/poster/{i}.png", "rating": str(5 + i / 2), "added": str(1700000000 + i), "category_id": "1" if i % 2 == 0 else "2", "container_extension": "mp4"} for i, n in enumerate(FILMS)]
+            return [{"num": i + 1, "name": n, "stream_id": 500 + i, "stream_icon": f"{HOST}/poster/{i}.png", "rating": str(5 + i / 2), "added": str(1700000000 + i), "category_id": "1" if i % 2 == 0 else "2", "container_extension": "mp4"} for i, n in enumerate(FILMS)] + [
+                {"num": i + 7, "name": n, "stream_id": 510 + i, "stream_icon": f"{HOST}/poster/{(i + 6) % 12}.png", "rating": str(r), "added": str(int(time.time()) - i * 86400 * 9), "category_id": g, "container_extension": "mp4"} for i, (n, g, r) in enumerate(MORE)]
         if action == "get_vod_info":
-            return {"info": {"plot": "A made-up film for testing. The last train is late, and nobody at the station agrees why.", "cast": "Nobody Real, Somebody Else", "director": "A. Tester", "genre": "Drama", "releasedate": "2021-03-04", "duration_secs": 60, "backdrop_path": []},
+            return {"info": {"plot": "A made-up film for testing. The last train is late, and nobody at the station agrees why.", "cast": "Nobody Real, Somebody Else", "director": "A. Tester", "genre": "Drama", "releasedate": "2021-03-04", "duration_secs": 60, "backdrop_path": [f"{HOST}/poster/{int(q['vod_id']) % 12}.png"]},
                     "movie_data": {"stream_id": q["vod_id"], "container_extension": "mp4"}}
         if action == "get_series_categories":
             return [{"category_id": "1", "category_name": "Drama"}]
